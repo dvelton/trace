@@ -774,7 +774,7 @@
       return trace.sessionMessages.filter(function (message) { return !state.filtered || message.role === 'reaction'; });
     }
 
-    function stepTo(index, scroll) {
+    function stepTo(index, scroll, instant) {
       var messages = visibleMessages();
       if (!messages.length) return;
       state.step = Math.max(0, Math.min(index, messages.length - 1));
@@ -795,16 +795,31 @@
         } else {
           var timeline = viewer.querySelector('.trace-timeline');
           var controls = viewer.querySelector('.trace-timeline-controls');
+          var behavior = instant ? 'instant' : reducedMotion() ? 'auto' : 'smooth';
+          if (item && timeline) {
+            var timelineRect = timeline.getBoundingClientRect();
+            var itemRect = item.getBoundingClientRect();
+            var controlsRect = controls ? controls.getBoundingClientRect() : timelineRect;
+            var controlsHeight = controls ? controls.offsetHeight : 0;
+            var targetTop = timeline.scrollTop + itemRect.top - timelineRect.top - controlsHeight - 12;
+            var clampedTop = Math.max(0, Math.min(targetTop, timeline.scrollHeight - timeline.clientHeight));
+            var projectedTop = itemRect.top - (clampedTop - timeline.scrollTop);
+            var projectedBottom = projectedTop + itemRect.height;
+            var controlsVisible = controlsRect.bottom > 0 && controlsRect.top < window.innerHeight;
+            if (instant || !controlsVisible || projectedTop < controlsRect.bottom - 1 || projectedBottom > window.innerHeight) {
+              viewer.querySelector('.trace-content-layout').scrollIntoView({ behavior: behavior, block: 'start' });
+            }
+          }
           if (item && timeline) {
             var top = timeline.scrollTop + item.getBoundingClientRect().top - timeline.getBoundingClientRect().top - (controls ? controls.offsetHeight : 0) - 12;
-            timeline.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? 'auto' : 'smooth' });
+            timeline.scrollTo({ top: Math.max(0, top), behavior: behavior });
           }
           var passagePane = viewer.querySelector('.trace-reader-grid');
           if (shapedPieces[0] && passagePane) {
             var passageRect = shapedPieces[0].getBoundingClientRect();
             var paneRect = passagePane.getBoundingClientRect();
             var passageTop = passagePane.scrollTop + passageRect.top - paneRect.top - Math.max(0, (passagePane.clientHeight - passageRect.height) / 2);
-            passagePane.scrollTo({ top: Math.max(0, passageTop), behavior: reducedMotion() ? 'auto' : 'smooth' });
+            passagePane.scrollTo({ top: Math.max(0, passageTop), behavior: behavior });
           }
         }
       }
@@ -872,7 +887,7 @@
     else if (deep.m) {
       setView('timeline');
       var messageIndex = visibleMessages().findIndex(function (message) { return message.uid === deep.m; });
-      stepTo(messageIndex < 0 ? 0 : messageIndex, true);
+      stepTo(messageIndex < 0 ? 0 : messageIndex, true, true);
       flash(viewer.querySelector('[data-message="' + cssEscape(deep.m) + '"]'));
     } else if (options.preopen) {
       openUnit(options.preopen, false, false);

@@ -142,7 +142,7 @@ button { cursor: pointer; }
 .trace-viewer[data-view="clean"] .trace-reader-grid { display: block; max-width: 760px; }
 .trace-viewer[data-view="clean"] .trace-piece { display: block; cursor: default; }
 .trace-viewer[data-view="clean"] .trace-piece-body { margin: 0; padding: 4px 0; background: transparent; }
-.trace-viewer[data-view="timeline"] .trace-content-layout { display: grid; grid-template-columns: minmax(320px, 390px) minmax(0, 760px); gap: 54px; align-items: start; }
+.trace-viewer[data-view="timeline"] .trace-content-layout { display: grid; grid-template-columns: minmax(320px, 390px) minmax(0, 760px); gap: 54px; align-items: start; scroll-margin-top: 20px; }
 .trace-viewer[data-view="timeline"] .trace-timeline { display: block; position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow: auto; overscroll-behavior: contain; padding-right: 4px; }
 .trace-viewer[data-view="timeline"] .trace-timeline-controls { position: sticky; top: 0; z-index: 1; background: var(--paper); }
 .trace-viewer[data-view="timeline"] .trace-margin, .trace-viewer[data-view="timeline"] .trace-show-all, .trace-viewer[data-view="timeline"] .trace-disclosures { display: none; }

@@ -142,25 +142,34 @@ END TRACE`;
 
   await test('an open thread follows the reader across the responsive breakpoint', function () {
     var nativeMatchMedia = window.matchMedia;
+    var nativeScrollIntoView = Element.prototype.scrollIntoView;
     var listeners = [];
     var compact = false;
-    window.matchMedia = function (query) {
-      if (query.indexOf('max-width: 1023px') >= 0) return {
-        get matches() { return compact; },
-        addEventListener: function (name, listener) { if (name === 'change') listeners.push(listener); },
-        removeEventListener: function (name, listener) { listeners = listeners.filter(function (item) { return item !== listener; }); }
+    var instance;
+    try {
+      window.matchMedia = function (query) {
+        if (query.indexOf('max-width: 1023px') >= 0) return {
+          get matches() { return compact; },
+          addEventListener: function (name, listener) { if (name === 'change') listeners.push(listener); },
+          removeEventListener: function (name, listener) { listeners = listeners.filter(function (item) { return item !== listener; }); }
+        };
+        return nativeMatchMedia.call(window, query);
       };
-      return nativeMatchMedia.call(window, query);
-    };
-    var instance = Trace.mount(fixture, Trace.parseTrace(traceText()));
-    var control = fixture.querySelector('.trace-disclosure');
-    if (control.getAttribute('aria-expanded') !== 'true') control.click();
-    compact = true;
-    listeners.slice().forEach(function (listener) { listener({ matches: true }); });
-    assert(control.getAttribute('aria-expanded') === 'true', 'The disclosure lost its expanded state.');
-    assert(fixture.querySelector('.trace-inline-thread.open'), 'The open margin thread did not move inline.');
-    assert(!fixture.querySelector('.trace-margin').textContent.trim(), 'The hidden margin retained the open thread.');
-    instance.destroy(); fixture.innerHTML = ''; window.matchMedia = nativeMatchMedia;
+      Element.prototype.scrollIntoView = function () {};
+      instance = Trace.mount(fixture, Trace.parseTrace(traceText()));
+      var control = fixture.querySelector('.trace-disclosure');
+      if (control.getAttribute('aria-expanded') !== 'true') control.click();
+      compact = true;
+      listeners.slice().forEach(function (listener) { listener({ matches: true }); });
+      assert(control.getAttribute('aria-expanded') === 'true', 'The disclosure lost its expanded state.');
+      assert(fixture.querySelector('.trace-inline-thread.open'), 'The open margin thread did not move inline.');
+      assert(!fixture.querySelector('.trace-margin').textContent.trim(), 'The hidden margin retained the open thread.');
+    } finally {
+      if (instance) instance.destroy();
+      fixture.innerHTML = '';
+      window.matchMedia = nativeMatchMedia;
+      Element.prototype.scrollIntoView = nativeScrollIntoView;
+    }
   });
 
   await test('paragraph bodies open, realign, and replace the margin thread', function () {
@@ -227,9 +236,13 @@ END TRACE`;
   });
 
   await test('Timeline pairs conversation with the finished piece or mobile snippets', async function () {
+    var originalScrollBehavior = document.documentElement.style.scrollBehavior;
+    document.documentElement.style.scrollBehavior = 'auto';
     var timelineOutput = 'First sentence.\n\n' + Array.from({ length: 14 }, function (_, index) { return 'Filler passage ' + (index + 1) + ' keeps the finished piece long enough to scroll.'; }).join('\n\n') + '\n\nSecond sentence.';
     var instance = Trace.mount(fixture, Trace.parseTrace(traceText({ output: timelineOutput, unit1: 'First sentence.', unit2: 'Second sentence.' })));
     fixture.querySelector('[data-view="timeline"]').click();
+    fixture.querySelector('.trace-content-layout').scrollIntoView({ behavior: 'auto', block: 'start' });
+    await new Promise(function (resolve) { requestAnimationFrame(function () { requestAnimationFrame(resolve); }); });
     var pageScroll = window.scrollY;
     fixture.querySelector('[data-step="1"]').click();
     var shapedPiece = fixture.querySelector('.trace-piece.trace-shaped');
@@ -249,7 +262,7 @@ END TRACE`;
       var snippets = fixture.querySelector('.trace-message.active .trace-message-snippets');
       assert(snippets && getComputedStyle(snippets).display !== 'none' && snippets.textContent.indexOf('"Second sentence."') >= 0, 'Mobile Timeline does not show the shaped passage snippet.');
     }
-    instance.destroy(); fixture.innerHTML = '';
+    instance.destroy(); fixture.innerHTML = ''; document.documentElement.style.scrollBehavior = originalScrollBehavior;
   });
 
   await test('export footer leads with Copy link and hides secondary actions', function () {
