@@ -6,10 +6,10 @@
   var source = document.body.getAttribute('data-trace-src');
   var instance = null;
 
-  function showError(message) {
+  function showError(gist) {
     app.innerHTML = '';
     error.hidden = false;
-    error.textContent = message;
+    error.innerHTML = gist ? '<p>This Gist could not be loaded as a Trace. Check that it is public and contains a .trace or .txt file.</p><p><a href="../create/">Create a Trace</a> · <a href="../examples/">Examples</a></p>' : '<p>This link looks incomplete. It may have been cut off when it was shared.</p><p><a href="../create/">Create a Trace</a> · <a href="../examples/">Examples</a></p>';
   }
 
   async function load() {
@@ -35,8 +35,7 @@
       if (titleMeta) titleMeta.setAttribute('content', trace.title || 'Trace');
       if (descMeta) descMeta.setAttribute('content', Trace.summary(trace));
     } catch (reason) {
-      var detail = reason && reason.message ? ' ' + reason.message : '';
-      showError('This Trace link is incomplete or corrupt.' + detail);
+      showError(new URLSearchParams(location.hash.replace(/^#/, '')).has('gist'));
     }
   }
 
