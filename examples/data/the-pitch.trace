@@ -1,0 +1,76 @@
+---
+TRACE
+The Pitch
+February 2026
+Gemini
+---
+
+FINAL OUTPUT:
+Cedar Street Tutoring started because I couldn't find homework help for my daughter in our neighborhood and I have a master's degree. If it was hard for me, it was impossible for the parents working second shift at the warehouse or the ones who don't read English.
+
+We run afterschool tutoring three days a week at the Cedar Street Community Center. Twelve volunteer tutors. Forty-two kids, ages 8 to 14, mostly from the Eastlake apartments. Last year, 31 of our students improved at least one letter grade in math. Nine improved two.
+
+We don't use a proprietary curriculum. We use whatever the kid's school is using, and we help them do the actual homework they were assigned that day. This sounds simple but it's the thing that makes us different. We're not supplementing school — we're making school work.
+
+What we need: $35,000 covers one year of operations. That's space rental, supplies, snacks, insurance, and a part-time coordinator so I can stop doing everything myself. The tutors are volunteers and they keep showing up. The space is donated three days a week by the church. The kids walk there from the apartments.
+
+Everything about this is simple. The need is real, the model works, and the money goes exactly where you'd expect it to.
+
+---
+
+SESSION RECORD:
+
+[1]
+MESSAGE: i need to write the narrative section for a grant application for my nonprofit cedar street tutoring, we do afterschool tutoring 3 days a week at the community center for kids from eastlake apartments, 42 kids 12 tutors, we need 35k for a year of operations
+ROLE: prompt
+
+[2]
+MESSAGE: this sounds like every grant application ever written. 'our mission is to empower underserved youth through educational enrichment' — i would reject this myself
+ROLE: reaction
+
+[3]
+MESSAGE: start with why i started it. i have a masters degree and i still couldn't find homework help for my kid in our neighborhood. if it was hard for me its impossible for the parents working second shift at the warehouse or the ones who don't read english. that's the real reason, not 'empowering youth'
+ROLE: prompt
+
+[4]
+MESSAGE: for the approach section don't say 'evidence-based methodology' or whatever you said. we literally just help kids do their actual homework from school that day. we use whatever curriculum their school uses. that's the whole thing and it's why it works — we're not adding another program, we're making school actually work for them
+ROLE: prompt
+
+[5]
+MESSAGE: the results section is too long. just say: last year 31 of 42 kids went up at least one letter grade in math, 9 went up two. that's it. don't extrapolate or project or put it in a table. and for the budget just be blunt: 35k is space rental supplies snacks insurance and a part-time coordinator so i can stop doing everything myself. tutors are volunteers, space is donated by the church 3 days a week, kids walk from the apartments
+ROLE: prompt
+
+[6]
+MESSAGE: good but take out the sentence about 'sustainable funding model.' we don't have a sustainable funding model. we have this grant application
+ROLE: reaction
+
+---
+
+UNIT RECORD:
+
+[UNIT 1]
+TEXT: Cedar Street Tutoring started because I couldn’t find homework help for my daughter in our neighborhood and I have a master’s degree. If it was hard for me, it was impossible for the parents working second shift at the warehouse or the ones who don’t read English.
+TYPE: prompted
+ROUNDS: 1, 2
+
+[UNIT 2]
+TEXT: We run afterschool tutoring three days a week at the Cedar Street Community Center. Twelve volunteer tutors. Forty-two kids, ages 8 to 14, mostly from the Eastlake apartments. Last year, 31 of our students improved at least one letter grade in math. Nine improved two.
+TYPE: prompted
+ROUNDS: 3
+
+[UNIT 3]
+TEXT: We don’t use a proprietary curriculum. We use whatever the kid’s school is using, and we help them do the actual homework they were assigned that day. This sounds simple but it’s the thing that makes us different. We’re not supplementing school — we’re making school work.
+TYPE: prompted
+ROUNDS: 4
+
+[UNIT 4]
+TEXT: What we need: $35,000 covers one year of operations. That’s space rental, supplies, snacks, insurance, and a part-time coordinator so I can stop doing everything myself. The tutors are volunteers and they keep showing up. The space is donated three days a week by the church. The kids walk there from the apartments.
+TYPE: prompted
+ROUNDS: 5, 6
+
+[UNIT 5]
+TEXT: Everything about this is simple. The need is real, the model works, and the money goes exactly where you’d expect it to.
+TYPE: human
+
+---
+END TRACE

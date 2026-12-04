@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trace format guide</title>
+  <meta name="description" content="The plain-text Trace format for final writing, session messages, and paragraph mappings.">
+  <meta property="og:title" content="Trace format guide">
+  <meta property="og:description" content="The plain-text format behind Trace.">
+  <meta property="og:image" content="https://dvelton.github.io/trace/assets/og.png">
+  <link rel="stylesheet" href="../assets/trace.css">
+</head>
+<body>
+  <nav class="site-nav site-shell" aria-label="Site navigation"><a class="site-logo" href="../">TRACE</a><span class="site-links"><a href="../create/">Create</a><a href="../examples/">Examples</a><a href="https://github.com/dvelton/trace">GitHub</a></span></nav>
+  <main class="format-page site-shell-narrow">
+    <h1>Trace format</h1>
+    <p>Trace is a plain-text file with the finished piece, the author's messages, and a paragraph record that points back to those messages. A file can use the <code>.trace</code> or <code>.txt</code> extension.</p>
+
+    <h2>Current schema</h2>
+    <pre>---
+TRACE
+[title]
+[date]
+[tool - optional]
+---
+
+FINAL OUTPUT:
+[finished text]
+
+---
+
+SESSION RECORD:
+
+[1]
+MESSAGE: [verbatim human message]
+ROLE: prompt | reaction | edit
+
+---
+
+UNIT RECORD:
+
+[UNIT 1]
+TEXT: [paragraph or meaningful text block]
+TYPE: prompted | human | hybrid
+ROUNDS: 1, 2
+
+---
+END TRACE</pre>
+
+    <h2>Fields</h2>
+    <table>
+      <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td>MESSAGE</td><td>The author's exact words. Prompts are verbatim.</td></tr>
+        <tr><td>ROLE</td><td><code>prompt</code> for a new ask, <code>reaction</code> for pushback on an AI response, or <code>edit</code> for a direct text change.</td></tr>
+        <tr><td>TEXT</td><td>A paragraph, heading, list, or other meaningful block copied from the final output.</td></tr>
+        <tr><td>TYPE</td><td><code>human</code> means written by the author. <code>prompted</code> and <code>hybrid</code> both appear to readers as AI-assisted.</td></tr>
+        <tr><td>ROUNDS</td><td>Every session message number that shaped the unit, in chronological order.</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Compatibility</h2>
+    <p>The reader also accepts older units containing <code>PROMPT</code> and <code>REACTION</code> text. Those fields are used when no session messages are available. Existing <code>#trace=</code> links continue to open in the creator route.</p>
+
+    <h2>Reader links</h2>
+    <p>New share links use <code>/read/#trace=...</code>. Long documents can be stored in a public GitHub Gist with one <code>.trace</code> or <code>.txt</code> file and opened with <code>/read/#gist=GIST_ID</code>.</p>
+  </main>
+  <footer class="site-footer site-shell">Trace has no build step or runtime package dependency.</footer>
+</body>
+</html>

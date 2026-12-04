@@ -1,22 +1,58 @@
 # Trace
 
-Trace is a format for publishing AI-assisted writing with provenance. It preserves the human's verbatim prompts inline with the text they produced, so readers can see how the final output was actually made. Probably not for normal daily use, but there may be times and places where this sort of radical transparency can make for compelling reading and a glimpse into the author's mind that the author may wish to share.
+Trace is a way to publish AI-assisted writing together with the author's verbatim prompts, pushbacks, and edits. Readers see the finished piece first. They can open any marked paragraph to see the messages that shaped it, or follow the conversation in order.
 
-**To try it get the closing prompt here: https://dvelton.github.io/trace/**
+Try the site: https://dvelton.github.io/trace/
+
+![Trace landing page and reader](assets/screenshot.png)
 
 ## How to use it
 
-1. Write something with any AI tool (ChatGPT, Claude, Gemini, Copilot, Perplexity, anything).
-2. When you're done, visit **https://dvelton.github.io/trace/** and copy the closing prompt.
-3. Paste it into the same AI conversation. The AI already has your full session in context — it will reconstruct a Trace document from what it can see, reproducing your prompts and reactions word for word alongside the specific text they generated.
-4. Paste the AI's output into the **[Trace creator](https://dvelton.github.io/trace/create/)** to get a formatted page with a shareable URL.
+1. Finish writing in ChatGPT, Claude, Gemini, Copilot, or another AI chat.
+2. Open the [Trace site](https://dvelton.github.io/trace/) and copy the closing prompt.
+3. Paste that prompt into the same AI conversation.
+4. Copy the plain-text Trace document the AI returns.
+5. Paste it into the [Trace creator](https://dvelton.github.io/trace/create/).
+6. Review the title, tool, messages, paragraph mappings, and parser warnings. You can edit, delete, or redact messages before sharing.
+7. Generate the reader link.
 
-No signup, no install, no extension. The entire document is encoded in the URL.
+No account or installation is required. New reader links store the compressed Trace document in the URL. For longer documents, the creator explains how to load a public Gist containing a `.trace` or `.txt` file.
 
-A Trace has two records:
+## What readers can do
 
-- **Session record** — your messages in chronological order, showing the arc of the writing process
-- **Unit record** — the final output annotated paragraph by paragraph, mapping each section to the prompt that shaped it
+- Read the piece in Clean view.
+- Open a paragraph in Annotated view to see its steering thread.
+- Use Timeline view to follow the author's asks, pushbacks, and edits in order.
+- Copy the clean text or a Markdown version with prompt disclosures.
+- Download the source `.trace` file, a standalone HTML copy, or a share card PNG.
+
+[Open an example Trace](https://dvelton.github.io/trace/examples/the-update.html).
+
+## How it works
+
+A Trace is a plain-text document with three parts:
+
+- The final output.
+- A session record containing the author's messages in chronological order.
+- A unit record connecting each paragraph to the session message numbers that shaped it.
+
+The site is static HTML, CSS, and JavaScript. It has no build step, runtime package dependencies, server, or account system. The [format guide](https://dvelton.github.io/trace/format/) documents the current schema and legacy compatibility.
+
+## Local use
+
+Clone the repository and serve the folder with any static file server. For example:
+
+```sh
+python3 -m http.server 8000
+```
+
+Then open http://localhost:8000/.
+
+Parser tests use Node's built-in test runner:
+
+```sh
+node --test tests/trace.test.js
+```
 
 ## License
 

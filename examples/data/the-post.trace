@@ -1,0 +1,104 @@
+---
+TRACE
+The Post
+March 2026
+GitHub Copilot CLI (Claude Opus 4.6)
+---
+
+FINAL OUTPUT:
+This is an AI-generated post, and an experiment with a small tool I built as a side project.
+
+Most of us use AI to help write things now. The outputs are fine, sometimes generic, but they get the job done. And nobody’s going to start publishing their prompt history alongside every email they send.
+
+But sometimes I’m curious about the back-and-forth that produced something rather than the finished version. The rejected first draft, the specific detail someone pulled from memory, the mid-conversation pivot when they realized what they actually wanted to say.
+
+So I built a small thing that shows that layer. You paste one prompt at the end of any AI conversation and it produces a document with your prompts and steering inline with the finished text, so a reader can peel back each paragraph and see the unique human factor underneath.
+
+This post was written that way. You’re looking at it.
+
+I’m curious whether there’s a time and place for this sort of thing, where showing how you got to the final version would actually be worth sharing.
+
+---
+
+SESSION RECORD:
+
+[1]
+MESSAGE: what would be an almost meta, compelling, but also clear example of a use of my tool at https://github.com/dvelton/trace that i could turn into a linkedin post that is itself a trace, and highlights to my network the dyanmics i’m trying to explore with Trace, about how since 2023 the entire world began to have polished writing outputs and how fascinating it would be to see the glimmers of personality and brainwork inherent in how folks prompt and steer an LLM to arrive at the final output
+ROLE: prompt
+
+[2]
+MESSAGE: way too long and sounds like a pitch, i’m not selling anything to my network and more just curious what they think about this dynamic
+ROLE: reaction
+
+[3]
+MESSAGE: not so much about authorship as about whether there’s a place for such Trace posts, where a writer may be interested in revealing their thinking, their pivots with the AI tool, their reactions - it’s clear nobody’s going to be sharing their prompt chains in the regular course of things, but wondering if there’s a time and place where an author/poster might find this interesting to their audience
+ROLE: reaction
+
+[4]
+MESSAGE: the post itself looks too AI slop-ish, em dashes and the sort of phrasing, humanize it
+ROLE: reaction
+
+[5]
+MESSAGE: on the last point, not arguing anything in this post, it’s all just curiosity
+ROLE: reaction
+
+[6]
+MESSAGE: in the second paragraph, not “more curious” but just “curious”
+ROLE: edit
+
+[7]
+MESSAGE: would also clarify that a Trace can display the human prompts and steering inline with the text so the final output almost becomes like an archaeological artifact that can reveal things about the author (if they want) that their audience might find interesting
+ROLE: prompt
+
+[8]
+MESSAGE: clarify that this is just a fun side project, not something i’m building out; more a thought experiment than anything....also the question at the end looks like engagement bait, no need for that; make this all much shorter too
+ROLE: reaction
+
+[9]
+MESSAGE: don’t overstate the quality of outputs, there’s a real issue of generic AI slop that most people can detect by now
+ROLE: reaction
+
+[10]
+MESSAGE: make the start “This is an AI generated post and an experiment of a small tool i built as a side project” or something along those lines, also i’m curious about the angle of whether there’s a time and place for people to post Traces like this
+ROLE: prompt
+
+[11]
+MESSAGE: in the third to last paragraph at the end, it’s not just “human decisions underneath” but “see the unique human factor underneath”
+ROLE: edit
+
+---
+
+UNIT RECORD:
+
+[UNIT 1]
+TEXT: This is an AI-generated post, and an experiment with a small tool I built as a side project.
+TYPE: prompted
+ROUNDS: 2, 8, 10
+
+[UNIT 2]
+TEXT: Most of us use AI to help write things now. The outputs are fine, sometimes generic, but they get the job done. And nobody’s going to start publishing their prompt history alongside every email they send.
+TYPE: prompted
+ROUNDS: 1, 3, 9
+
+[UNIT 3]
+TEXT: But sometimes I’m curious about the back-and-forth that produced something rather than the finished version. The rejected first draft, the specific detail someone pulled from memory, the mid-conversation pivot when they realized what they actually wanted to say.
+TYPE: prompted
+ROUNDS: 1, 3, 5, 6
+
+[UNIT 4]
+TEXT: So I built a small thing that shows that layer. You paste one prompt at the end of any AI conversation and it produces a document with your prompts and steering inline with the finished text, so a reader can peel back each paragraph and see the unique human factor underneath.
+TYPE: prompted
+ROUNDS: 7, 8, 11
+
+[UNIT 5]
+TEXT: This post was written that way. You’re looking at it.
+TYPE: prompted
+ROUNDS: 1
+
+[UNIT 6]
+TEXT: I’m curious whether there’s a time and place for this sort of thing, where showing how you got to the final version would actually be worth sharing.
+TYPE: prompted
+ROUNDS: 3, 8, 10
+
+---
+END TRACE

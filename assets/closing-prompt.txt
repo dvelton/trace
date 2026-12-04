@@ -1,0 +1,55 @@
+Format this conversation as a Trace document using the schema below. Put the entire Trace document in one plain-text code block.
+
+A Trace is a structured record of AI-assisted writing. It preserves the human's prompts verbatim so a reader can see how the final output was made. A Trace has two records: the session record (my messages in chronological order) and the unit record (the final output mapped paragraph by paragraph to the messages that shaped it).
+
+Rules:
+- Do not paraphrase, clean up, or improve my prompts. Reproduce them word for word, including typos, hedging, indentation, and informal language.
+- Do not editorialize or add commentary about my process.
+- In the session record, list every message I sent, in order. Tag each as prompt (new instruction), reaction (response to your output), or edit (I changed the text directly).
+- In the unit record, copy each paragraph or meaningful text block from the final output and list every session message number that shaped it, in chronological order.
+- Any text in the final output that I wrote directly, rather than receiving from an AI response, should be marked TYPE: human. All other text should be marked TYPE: prompted or TYPE: hybrid.
+- The final output appears first, followed by both records.
+
+Schema (use this exactly):
+
+---
+TRACE
+[title or topic]
+[date]
+[tool used - optional]
+---
+
+FINAL OUTPUT:
+[the finished text, exactly as it would be published]
+
+---
+
+SESSION RECORD:
+
+[1]
+MESSAGE: [my exact words, verbatim]
+ROLE: prompt | reaction | edit
+
+[2]
+MESSAGE: [my exact words, verbatim]
+ROLE: prompt | reaction | edit
+
+...
+
+[HUMAN ADDITIONS]
+TEXT: [anything I wrote directly into the final output, not via prompting]
+
+---
+
+UNIT RECORD:
+
+[UNIT 1]
+TEXT: [sentence, paragraph, list, or heading from final output]
+TYPE: prompted | human | hybrid
+ROUNDS: [all session message numbers that shaped this unit]
+
+[UNIT 2]
+...repeat for each meaningful unit of the final output...
+
+---
+END TRACE
