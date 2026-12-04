@@ -237,32 +237,81 @@ END TRACE`;
 
   await test('Timeline pairs conversation with the finished piece or mobile snippets', async function () {
     var originalScrollBehavior = document.documentElement.style.scrollBehavior;
-    document.documentElement.style.scrollBehavior = 'auto';
-    var timelineOutput = 'First sentence.\n\n' + Array.from({ length: 14 }, function (_, index) { return 'Filler passage ' + (index + 1) + ' keeps the finished piece long enough to scroll.'; }).join('\n\n') + '\n\nSecond sentence.';
-    var instance = Trace.mount(fixture, Trace.parseTrace(traceText({ output: timelineOutput, unit1: 'First sentence.', unit2: 'Second sentence.' })));
-    fixture.querySelector('[data-view="timeline"]').click();
-    fixture.querySelector('.trace-content-layout').scrollIntoView({ behavior: 'auto', block: 'start' });
-    await new Promise(function (resolve) { requestAnimationFrame(function () { requestAnimationFrame(resolve); }); });
-    var pageScroll = window.scrollY;
-    fixture.querySelector('[data-step="1"]').click();
-    var shapedPiece = fixture.querySelector('.trace-piece.trace-shaped');
-    assert(shapedPiece && shapedPiece.textContent.indexOf('Second sentence.') >= 0, 'Timeline did not highlight the shaped passage.');
-    if (innerWidth >= 1024) {
-      assert(getComputedStyle(fixture.querySelector('.trace-content-layout')).display === 'grid', 'Desktop Timeline is not two columns.');
-      assert(getComputedStyle(fixture.querySelector('.trace-reader-grid')).display !== 'none', 'Desktop Timeline hides the finished piece.');
-      for (var step = 0; step < 4; step++) fixture.querySelector('[data-step="1"]').click();
-      await new Promise(function (resolve) { setTimeout(resolve, 250); });
-      var timeline = fixture.querySelector('.trace-timeline');
-      var controls = fixture.querySelector('.trace-timeline-controls');
-      assert(controls.getBoundingClientRect().top >= timeline.getBoundingClientRect().top - 1, 'Timeline controls scrolled out of reach.');
-      assert(window.scrollY === pageScroll, 'Timeline stepping scrolled the whole page.');
-      assert(fixture.querySelector('.trace-reader-grid').scrollTop > 0, 'Timeline did not scroll the passage pane independently.');
-    } else {
-      assert(getComputedStyle(fixture.querySelector('.trace-reader-grid')).display === 'none', 'Mobile Timeline shows the full duplicate piece.');
-      var snippets = fixture.querySelector('.trace-message.active .trace-message-snippets');
-      assert(snippets && getComputedStyle(snippets).display !== 'none' && snippets.textContent.indexOf('"Second sentence."') >= 0, 'Mobile Timeline does not show the shaped passage snippet.');
+    var instance;
+    try {
+      document.documentElement.style.scrollBehavior = 'auto';
+      var timelineOutput = 'First sentence.\n\n' + Array.from({ length: 50 }, function (_, index) { return 'Filler passage ' + (index + 1) + ' keeps the finished piece long enough to scroll.'; }).join('\n\n') + '\n\nSecond sentence.';
+      instance = Trace.mount(fixture, Trace.parseTrace(traceText({ output: timelineOutput, unit1: 'First sentence.', unit2: 'Second sentence.' })));
+      fixture.querySelector('[data-view="timeline"]').click();
+      if (innerWidth >= 1024) {
+        var layout = fixture.querySelector('.trace-content-layout');
+        var partialTop = window.scrollY + layout.getBoundingClientRect().top - (window.innerHeight - 400);
+        window.scrollTo({ top: Math.max(0, partialTop), behavior: 'instant' });
+        layout.getBoundingClientRect();
+        fixture.querySelector('[data-step="1"]').click();
+        await waitFor(function () {
+          var active = fixture.querySelector('.trace-message.active').getBoundingClientRect();
+          var shaped = fixture.querySelector('.trace-piece.trace-shaped').getBoundingClientRect();
+          var controlsRect = fixture.querySelector('.trace-timeline-controls').getBoundingClientRect();
+          var timelineRect = fixture.querySelector('.trace-timeline').getBoundingClientRect();
+          var activeFits = active.height <= timelineRect.bottom - controlsRect.bottom;
+          var activeVisible = activeFits
+            ? active.top >= controlsRect.bottom - 1 && active.bottom <= timelineRect.bottom + 1
+            : active.top >= controlsRect.bottom - 1 && active.top < timelineRect.bottom;
+          return activeVisible && shaped.top >= 0 && shaped.bottom <= innerHeight && controlsRect.top >= 0 && controlsRect.bottom <= innerHeight;
+        });
+        var pageScroll = window.scrollY;
+        var shapedPiece = fixture.querySelector('.trace-piece.trace-shaped');
+        assert(shapedPiece && shapedPiece.textContent.indexOf('Second sentence.') >= 0, 'Timeline did not highlight the shaped passage.');
+        assert(getComputedStyle(fixture.querySelector('.trace-content-layout')).display === 'grid', 'Desktop Timeline is not two columns.');
+        assert(getComputedStyle(fixture.querySelector('.trace-reader-grid')).display !== 'none', 'Desktop Timeline hides the finished piece.');
+        fixture.querySelector('[data-step="-1"]').click();
+        await waitFor(function () { return fixture.querySelector('.trace-message.active').dataset.message === 'message-1-0'; });
+        fixture.querySelector('[data-step="1"]').click();
+        await waitFor(function () { return fixture.querySelector('.trace-message.active').dataset.message === 'message-2-1'; });
+        var timeline = fixture.querySelector('.trace-timeline');
+        var controls = fixture.querySelector('.trace-timeline-controls');
+        assert(controls.getBoundingClientRect().top >= timeline.getBoundingClientRect().top - 1, 'Timeline controls scrolled out of reach.');
+        assert(window.scrollY === pageScroll, 'Timeline stepping scrolled the whole page.');
+        assert(fixture.querySelector('.trace-reader-grid').scrollTop > 0, 'Timeline did not scroll the passage pane independently.');
+      } else {
+        fixture.querySelector('[data-step="1"]').click();
+        var shapedPiece = fixture.querySelector('.trace-piece.trace-shaped');
+        assert(shapedPiece && shapedPiece.textContent.indexOf('Second sentence.') >= 0, 'Timeline did not highlight the shaped passage.');
+        assert(getComputedStyle(fixture.querySelector('.trace-reader-grid')).display === 'none', 'Mobile Timeline shows the full duplicate piece.');
+        var snippets = fixture.querySelector('.trace-message.active .trace-message-snippets');
+        assert(snippets && getComputedStyle(snippets).display !== 'none' && snippets.textContent.indexOf('"Second sentence."') >= 0, 'Mobile Timeline does not show the shaped passage snippet.');
+      }
+    } finally {
+      if (instance) instance.destroy();
+      fixture.innerHTML = '';
+      document.documentElement.style.scrollBehavior = originalScrollBehavior;
     }
-    instance.destroy(); fixture.innerHTML = ''; document.documentElement.style.scrollBehavior = originalScrollBehavior;
+  });
+
+  await test('Timeline keeps an oversized passage inside a visible reader pane', async function () {
+    if (innerWidth < 1024) return;
+    var originalScrollBehavior = document.documentElement.style.scrollBehavior;
+    var instance;
+    try {
+      document.documentElement.style.scrollBehavior = 'auto';
+      var oversized = Array.from({ length: 220 }, function () { return 'long passage text'; }).join(' ');
+      instance = Trace.mount(fixture, Trace.parseTrace(traceText({ output: 'First sentence.\n\n' + oversized, unit1: 'First sentence.', unit2: oversized })));
+      fixture.querySelector('[data-view="timeline"]').click();
+      var layout = fixture.querySelector('.trace-content-layout');
+      layout.scrollIntoView({ behavior: 'instant', block: 'start' });
+      layout.getBoundingClientRect();
+      var pageScroll = window.scrollY;
+      fixture.querySelector('[data-step="1"]').click();
+      await new Promise(function (resolve) { setTimeout(resolve, 250); });
+      var paneRect = fixture.querySelector('.trace-reader-grid').getBoundingClientRect();
+      assert(paneRect.top >= 0 && paneRect.bottom <= innerHeight, 'The oversized-passage reader pane is not fully visible.');
+      assert(window.scrollY === pageScroll, 'Selecting an oversized passage moved the page unnecessarily.');
+    } finally {
+      if (instance) instance.destroy();
+      fixture.innerHTML = '';
+      document.documentElement.style.scrollBehavior = originalScrollBehavior;
+    }
   });
 
   await test('export footer leads with Copy link and hides secondary actions', function () {

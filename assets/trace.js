@@ -795,6 +795,7 @@
         } else {
           var timeline = viewer.querySelector('.trace-timeline');
           var controls = viewer.querySelector('.trace-timeline-controls');
+          var passagePane = viewer.querySelector('.trace-reader-grid');
           var behavior = instant ? 'instant' : reducedMotion() ? 'auto' : 'smooth';
           if (item && timeline) {
             var timelineRect = timeline.getBoundingClientRect();
@@ -806,7 +807,18 @@
             var projectedTop = itemRect.top - (clampedTop - timeline.scrollTop);
             var projectedBottom = projectedTop + itemRect.height;
             var controlsVisible = controlsRect.bottom > 0 && controlsRect.top < window.innerHeight;
-            if (instant || !controlsVisible || projectedTop < controlsRect.bottom - 1 || projectedBottom > window.innerHeight) {
+            var passageVisible = true;
+            if (shapedPieces[0] && passagePane) {
+              var currentPassageRect = shapedPieces[0].getBoundingClientRect();
+              var currentPaneRect = passagePane.getBoundingClientRect();
+              var targetPassageTop = passagePane.scrollTop + currentPassageRect.top - currentPaneRect.top - Math.max(0, (passagePane.clientHeight - currentPassageRect.height) / 2);
+              var clampedPassageTop = Math.max(0, Math.min(targetPassageTop, passagePane.scrollHeight - passagePane.clientHeight));
+              var projectedPassageTop = currentPassageRect.top - (clampedPassageTop - passagePane.scrollTop);
+              var projectedPassageBottom = projectedPassageTop + currentPassageRect.height;
+              if (currentPassageRect.height > passagePane.clientHeight) passageVisible = currentPaneRect.top >= 0 && currentPaneRect.bottom <= window.innerHeight;
+              else passageVisible = projectedPassageTop >= 0 && projectedPassageBottom <= window.innerHeight;
+            }
+            if (instant || !controlsVisible || projectedTop < controlsRect.bottom - 1 || projectedBottom > window.innerHeight || !passageVisible) {
               viewer.querySelector('.trace-content-layout').scrollIntoView({ behavior: behavior, block: 'start' });
             }
           }
@@ -814,7 +826,6 @@
             var top = timeline.scrollTop + item.getBoundingClientRect().top - timeline.getBoundingClientRect().top - (controls ? controls.offsetHeight : 0) - 12;
             timeline.scrollTo({ top: Math.max(0, top), behavior: behavior });
           }
-          var passagePane = viewer.querySelector('.trace-reader-grid');
           if (shapedPieces[0] && passagePane) {
             var passageRect = shapedPieces[0].getBoundingClientRect();
             var paneRect = passagePane.getBoundingClientRect();
