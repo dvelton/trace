@@ -1,0 +1,73 @@
+---
+TRACE
+The Recommendation
+February 2026
+ChatGPT
+---
+
+FINAL OUTPUT:
+I managed Anika for two years on the frontend team at Keystone. She was a senior engineer, but the title undersells what she actually did.
+
+Anika was the person who’d get a feature request and ask “what’s the actual problem here?” before writing any code. More than once, she came back with something simpler than what was specced that solved it better. That instinct — building less, but building the right thing — is rare and hard to hire for.
+
+The project that sticks with me: she volunteered to lead our design system migration. It touched every component in the app. Nobody else wanted it. She shipped it in six weeks with zero visual regressions. That kind of work is invisible to leadership, but the whole frontend team knew it was her.
+
+Halyard is getting someone who will make their product simpler, not just their codebase cleaner.
+
+I didn’t want her to leave. That’s probably the most honest thing I can say.
+
+---
+
+SESSION RECORD:
+
+[1]
+MESSAGE: write a linkedin recommendation for anika, she was a senior frontend engineer on my team for 2 years at keystone, she just left for halyard, she’s great and i want to write something that actually helps her not just ‘anika is amazing and i recommend her without hesitation’
+ROLE: prompt
+
+[2]
+MESSAGE: this is exactly the kind of recommendation i didn’t want. ‘anika is a talented engineer with a passion for excellence’ — nobody reads that and learns anything about her. what made her different was: she was the person who would look at a feature request and go ‘wait, why do users want this, what’s the actual problem’ and then build something simpler than what was specced that solved it better
+ROLE: reaction
+
+[3]
+MESSAGE: also mention the design system migration. she took that on when nobody else wanted it, it touched every component in the app, and she shipped it in 6 weeks with zero visual regressions. that’s the kind of thing that’s invisible to leadership but the whole frontend team knew it was her
+ROLE: prompt
+
+[4]
+MESSAGE: don’t end with ‘any team would be lucky to have her.’ that’s the most generic recommendation closer possible. end with something specific — like, halyard is getting someone who will make their product simpler, not just their codebase cleaner
+ROLE: reaction
+
+[HUMAN ADDITIONS]
+TEXT: I didn’t want her to leave. That’s probably the most honest thing I can say.
+
+---
+
+---
+
+UNIT RECORD:
+
+[UNIT 1]
+TEXT: I managed Anika for two years on the frontend team at Keystone. She was a senior engineer, but the title undersells what she actually did.
+TYPE: prompted
+ROUNDS: 1, 2
+
+[UNIT 2]
+TEXT: Anika was the person who’d get a feature request and ask “what’s the actual problem here?” before writing any code. More than once, she came back with something simpler than what was specced that solved it better. That instinct — building less, but building the right thing — is rare and hard to hire for.
+TYPE: prompted
+ROUNDS: 2
+
+[UNIT 3]
+TEXT: The project that sticks with me: she volunteered to lead our design system migration. It touched every component in the app. Nobody else wanted it. She shipped it in six weeks with zero visual regressions. That kind of work is invisible to leadership, but the whole frontend team knew it was her.
+TYPE: prompted
+ROUNDS: 3
+
+[UNIT 4]
+TEXT: Halyard is getting someone who will make their product simpler, not just their codebase cleaner.
+TYPE: prompted
+ROUNDS: 4
+
+[UNIT 5]
+TEXT: I didn’t want her to leave. That’s probably the most honest thing I can say.
+TYPE: human
+
+---
+END TRACE

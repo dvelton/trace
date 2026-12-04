@@ -1,0 +1,65 @@
+---
+TRACE
+The Goodbye
+March 2026
+ChatGPT
+---
+
+FINAL OUTPUT:
+Hi everyone — Friday is my last day at Conduit.
+
+I've been here three years, which is long enough to remember when the all-hands fit in one room and the deploy process was "Dan SSHs into production." I'm proud of what the platform team built this year. The migration to event-driven architecture was the hardest project I've worked on, and we shipped it without a single customer-facing outage. That was Priya, James, and me in a room for four months, and I'll remember it for a long time.
+
+I don't have my next thing figured out yet. I'm going to take a few weeks and think. If you want to stay in touch, I'm at maya.wong@example.com — I actually read that inbox.
+
+Thank you for a genuinely good three years.
+
+---
+
+SESSION RECORD:
+
+[1]
+MESSAGE: write a farewell email for my last day friday, i've been at conduit for 3 years, i'm on the platform team
+ROLE: prompt
+
+[2]
+MESSAGE: this is so generic it could be from anyone at any company. 'it's been an incredible journey and i've grown so much as a person' — no. i want it to sound like me
+ROLE: reaction
+
+[3]
+MESSAGE: ok start over. mention specific things: the company used to be small enough for all-hands in one room, dan used to ssh into production to deploy, the event-driven migration was the hardest thing i've worked on and we did it with no customer outages, that was me priya and james for four months
+ROLE: prompt
+
+[4]
+MESSAGE: better but take out the paragraph about 'leadership' and 'mentorship.' nobody mentored me, i taught myself everything, and i don't want to perform gratitude i don't feel
+ROLE: reaction
+
+[5]
+MESSAGE: end with something honest. i don't have a next job. i'm going to take a few weeks. give my gmail maya.wong@example.com if people want to keep in touch, and say i actually read it unlike the work email
+ROLE: prompt
+
+---
+
+UNIT RECORD:
+
+[UNIT 1]
+TEXT: Hi everyone — Friday is my last day at Conduit.
+TYPE: prompted
+ROUNDS: 1, 2
+
+[UNIT 2]
+TEXT: I’ve been here three years, which is long enough to remember when the all-hands fit in one room and the deploy process was “Dan SSHs into production.” I’m proud of what the platform team built this year. The migration to event-driven architecture was the hardest project I’ve worked on, and we shipped it without a single customer-facing outage. That was Priya, James, and me in a room for four months, and I’ll remember it for a long time.
+TYPE: prompted
+ROUNDS: 3, 4
+
+[UNIT 3]
+TEXT: I don’t have my next thing figured out yet. I’m going to take a few weeks and think. If you want to stay in touch, I’m at maya.wong@example.com — I actually read that inbox.
+TYPE: prompted
+ROUNDS: 5
+
+[UNIT 4]
+TEXT: Thank you for a genuinely good three years.
+TYPE: human
+
+---
+END TRACE

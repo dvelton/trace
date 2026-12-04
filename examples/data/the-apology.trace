@@ -1,0 +1,76 @@
+---
+TRACE
+The Apology
+March 2026
+Claude
+---
+
+FINAL OUTPUT:
+Last Thursday, we discovered that an unauthorized party accessed a database containing email addresses and hashed passwords for approximately 140,000 accounts. We've since closed the vulnerability, reset all affected passwords, and engaged a third-party security firm to audit our infrastructure end to end.
+
+I want to be direct about what happened. A misconfigured access control on a staging environment allowed an attacker to reach production data through a path we hadn't tested. That's on us. Not on a sophisticated attack -- on a gap in our own process.
+
+If you had an account with us before March 12, your email address was exposed. Passwords were hashed with bcrypt, which means they're extremely difficult to reverse, but we're requiring a reset anyway. You'll get an email with instructions today.
+
+We're a 40-person company. We don't have a CISO or a dedicated security team. That's not an excuse -- it's the context for why this happened and what we're changing. Starting this month, we're bringing on a fractional CISO and moving to quarterly external pen testing.
+
+I'm sorry. Not in the PR-statement sense -- in the sense that real people trusted us with their information and we didn't protect it well enough.
+
+---
+
+SESSION RECORD:
+
+[1]
+MESSAGE: write a blog post about our data breach, 140k accounts got email and hashed passwords exposed last thursday because of a misconfigured staging env, we already patched it and hired a security firm
+ROLE: prompt
+
+[2]
+MESSAGE: this reads like a press release. 'we take security seriously' — everyone says that, it means nothing. start over
+ROLE: reaction
+
+[3]
+MESSAGE: try again but actually say what went wrong technically, the staging access control was misconfigured and it let someone reach prod through a path we didn't test. be honest about it, don't hide behind passive voice
+ROLE: prompt
+
+[4]
+MESSAGE: the part about what users should do is buried in paragraph 4, move it up, and be specific: if they had an account before march 12, email exposed, passwords were bcrypt hashed so hard to reverse but we're resetting anyway
+ROLE: prompt
+
+[5]
+MESSAGE: ok now there's this weird paragraph about 'our commitment to security going forward' that lists 7 bullet points. nobody believes a list of security promises after a breach. just say we're small, we don't have a ciso, and that's the actual reason this happened. and say what we're actually doing: fractional ciso and quarterly pen tests
+ROLE: prompt
+
+[6]
+MESSAGE: better but cut 'we take full responsibility' — that's another phrase that means nothing when everyone says it
+ROLE: reaction
+
+---
+
+UNIT RECORD:
+
+[UNIT 1]
+TEXT: Last Thursday, we discovered that an unauthorized party accessed a database containing email addresses and hashed passwords for approximately 140,000 accounts. We’ve since closed the vulnerability, reset all affected passwords, and engaged a third-party security firm to audit our infrastructure end to end.
+TYPE: prompted
+ROUNDS: 1, 2
+
+[UNIT 2]
+TEXT: I want to be direct about what happened. A misconfigured access control on a staging environment allowed an attacker to reach production data through a path we hadn’t tested. That’s on us. Not on a sophisticated attack — on a gap in our own process.
+TYPE: prompted
+ROUNDS: 3
+
+[UNIT 3]
+TEXT: If you had an account with us before March 12, your email address was exposed. Passwords were hashed with bcrypt, which means they’re extremely difficult to reverse, but we’re requiring a reset anyway. You’ll get an email with instructions today.
+TYPE: prompted
+ROUNDS: 4
+
+[UNIT 4]
+TEXT: We’re a 40-person company. We don’t have a CISO or a dedicated security team. That’s not an excuse — it’s the context for why this happened and what we’re changing. Starting this month, we’re bringing on a fractional CISO and moving to quarterly external pen testing.
+TYPE: prompted
+ROUNDS: 5, 6
+
+[UNIT 5]
+TEXT: I’m sorry. Not in the PR-statement sense — in the sense that real people trusted us with their information and we didn’t protect it well enough.
+TYPE: human
+
+---
+END TRACE

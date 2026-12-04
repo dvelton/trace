@@ -1,0 +1,495 @@
+(async function () {
+  'use strict';
+
+  var results = document.getElementById('results');
+  var fixture = document.getElementById('fixture');
+  var frame = document.getElementById('creator-frame');
+  var failures = [];
+
+  function assert(condition, message) {
+    if (!condition) throw new Error(message);
+  }
+
+  async function test(name, fn) {
+    try {
+      await fn();
+      results.insertAdjacentHTML('beforeend', '<li>PASS: ' + Trace.escapeHtml(name) + '</li>');
+    } catch (error) {
+      failures.push(name + ': ' + error.message);
+      results.insertAdjacentHTML('beforeend', '<li>FAIL: ' + Trace.escapeHtml(name + ': ' + error.message) + '</li>');
+    }
+  }
+
+  function traceText(options) {
+    options = options || {};
+    return `---
+TRACE
+${options.title || 'Browser Test'}
+2026
+Tool
+---
+FINAL OUTPUT:
+${options.output || 'First sentence. Second sentence.'}
+
+---
+SESSION RECORD:
+[1]
+MESSAGE: ${options.message1 || 'Write the first sentence.'}
+ROLE: prompt
+
+[2]
+MESSAGE: ${options.message2 || 'Change the second sentence.'}
+ROLE: reaction
+
+${options.human ? `[HUMAN ADDITIONS]\nTEXT: ${options.human}\n` : ''}
+---
+UNIT RECORD:
+[UNIT 1]
+TEXT: ${options.unit1 || 'First sentence.'}
+${options.legacyPrompt ? `PROMPT: ${options.legacyPrompt}\n` : ''}${options.legacyReaction ? `REACTION: ${options.legacyReaction}\n` : ''}TYPE: prompted
+${options.legacyPrompt ? '' : 'ROUNDS: 1\n'}
+[UNIT 2]
+TEXT: ${options.unit2 || 'Second sentence.'}
+TYPE: prompted
+ROUNDS: 2
+---
+END TRACE`;
+  }
+
+  function loadCreator() {
+    return new Promise(function (resolve) {
+      frame.onload = function () { resolve(frame.contentWindow); };
+      frame.src = '../create/';
+    });
+  }
+
+  function waitFor(predicate, timeout) {
+    var started = Date.now();
+    return new Promise(function (resolve, reject) {
+      (function check() {
+        if (predicate()) return resolve();
+        if (Date.now() - started > (timeout || 3000)) return reject(new Error('Timed out waiting for browser state.'));
+        setTimeout(check, 20);
+      })();
+    });
+  }
+
+  await test('all overlapping units have separate disclosures', function () {
+    var instance = Trace.mount(fixture, Trace.parseTrace(traceText()));
+    var controls = fixture.querySelectorAll('.trace-disclosure');
+    assert(controls.length === 2, 'Expected two sentence-level disclosure buttons.');
+    var firstRect = controls[0].getBoundingClientRect();
+    var secondRect = controls[1].getBoundingClientRect();
+    var pieceRect = fixture.querySelector('.trace-piece').getBoundingClientRect();
+    assert(firstRect.bottom <= secondRect.top, 'Disclosure controls overlap.');
+    assert(pieceRect.bottom >= secondRect.bottom, 'Disclosure stack does not consume layout space.');
+    controls[1].click();
+    var threadText = fixture.querySelector('.trace-margin').textContent + ' ' + Array.from(fixture.querySelectorAll('.trace-inline-thread.open')).map(function (node) { return node.textContent; }).join(' ');
+    assert(threadText.indexOf('Change the second sentence.') >= 0, 'Second unit thread was unreachable.');
+    instance.destroy(); fixture.innerHTML = '';
+  });
+
+  await test('timeline links clear Pushbacks-only when opening an ask', function () {
+    var instance = Trace.mount(fixture, Trace.parseTrace(traceText()));
+    fixture.querySelector('[data-view="timeline"]').click();
+    var filter = fixture.querySelector('#trace-pushbacks-only');
+    filter.click();
+    fixture.querySelector('[data-view="annotated"]').click();
+    fixture.querySelector('[data-unit-control="unit-1-0"]').click();
+    fixture.querySelector('[data-go-message="message-1-0"]').click();
+    assert(!filter.checked, 'Pushbacks-only remained checked.');
+    assert(!fixture.querySelector('[data-message="message-1-0"]').hidden, 'The requested ask remained hidden.');
+    assert(fixture.querySelector('[data-message="message-1-0"]').classList.contains('active'), 'The wrong timeline message was active.');
+    instance.destroy(); fixture.innerHTML = '';
+  });
+
+  await test('paragraph links remain native and modified select-all is not cancelled', function () {
+    var linked = traceText({ output: '[Example](https://example.com/) Second sentence.', unit1: '[Example](https://example.com/)' });
+    var instance = Trace.mount(fixture, Trace.parseTrace(linked));
+    var anchor = fixture.querySelector('.trace-piece-body a');
+    assert(anchor && !anchor.closest('button'), 'The final-text link is inside a disclosure button.');
+    var before = fixture.querySelector('.trace-disclosure').getAttribute('aria-expanded');
+    var enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    anchor.dispatchEvent(enter);
+    assert(fixture.querySelector('.trace-disclosure').getAttribute('aria-expanded') === before, 'Enter on a link toggled a disclosure.');
+    var selectAll = new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true });
+    document.dispatchEvent(selectAll);
+    assert(!selectAll.defaultPrevented, 'Ctrl+A was cancelled.');
+    instance.destroy(); fixture.innerHTML = '';
+  });
+
+  await test('timeline j and k shortcuts work while a timeline button has focus', function () {
+    var instance = Trace.mount(fixture, Trace.parseTrace(traceText()));
+    fixture.querySelector('[data-view="timeline"]').click();
+    var next = fixture.querySelector('[data-step="1"]');
+    next.focus();
+    next.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true, cancelable: true }));
+    assert(fixture.querySelector('#trace-step-status').textContent.indexOf('Message 2') >= 0, 'j did not advance from a focused Timeline button.');
+    next.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', bubbles: true, cancelable: true }));
+    assert(fixture.querySelector('#trace-step-status').textContent.indexOf('Message 1') >= 0, 'k did not go back from a focused Timeline button.');
+    instance.destroy(); fixture.innerHTML = '';
+  });
+
+  await test('annotation shortcut stays inactive in Timeline', function () {
+    var instance = Trace.mount(fixture, Trace.parseTrace(traceText()));
+    fixture.querySelector('[data-view="timeline"]').click();
+    document.body.focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true }));
+    assert(!fixture.querySelector('.trace-inline-thread.open'), 'The annotation shortcut opened threads in Timeline.');
+    assert(fixture.querySelector('.trace-show-all').getAttribute('aria-pressed') === 'false', 'Show all changed state in Timeline.');
+    instance.destroy(); fixture.innerHTML = '';
+  });
+
+  await test('an open thread follows the reader across the responsive breakpoint', function () {
+    var nativeMatchMedia = window.matchMedia;
+    var listeners = [];
+    var compact = false;
+    window.matchMedia = function (query) {
+      if (query.indexOf('max-width: 1023px') >= 0) return {
+        get matches() { return compact; },
+        addEventListener: function (name, listener) { if (name === 'change') listeners.push(listener); },
+        removeEventListener: function (name, listener) { listeners = listeners.filter(function (item) { return item !== listener; }); }
+      };
+      return nativeMatchMedia.call(window, query);
+    };
+    var instance = Trace.mount(fixture, Trace.parseTrace(traceText()));
+    var control = fixture.querySelector('.trace-disclosure');
+    if (control.getAttribute('aria-expanded') !== 'true') control.click();
+    compact = true;
+    listeners.slice().forEach(function (listener) { listener({ matches: true }); });
+    assert(control.getAttribute('aria-expanded') === 'true', 'The disclosure lost its expanded state.');
+    assert(fixture.querySelector('.trace-inline-thread.open'), 'The open margin thread did not move inline.');
+    assert(!fixture.querySelector('.trace-margin').textContent.trim(), 'The hidden margin retained the open thread.');
+    instance.destroy(); fixture.innerHTML = ''; window.matchMedia = nativeMatchMedia;
+  });
+
+  await test('creator redacts every reviewed field and blocks reintroduced text', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    var secretTrace = traceText({
+      title: 'SECRET title', output: 'SECRET final. Second sentence.', unit1: 'SECRET final.',
+      message1: 'SECRET message', human: 'SECRET human', legacyPrompt: 'SECRET legacy prompt', legacyReaction: 'SECRET legacy reaction'
+    });
+    doc.getElementById('trace-input').value = secretTrace;
+    doc.getElementById('review-button').click();
+    assert(!doc.getElementById('generate-link').disabled, 'Generate was not enabled after valid review.');
+    assert(doc.querySelector('[data-unit-prompt]') && doc.querySelector('[data-unit-reaction]'), 'Legacy prompt fields were not reviewable.');
+    assert(doc.querySelector('#human-editor textarea'), 'Human additions were not reviewable.');
+    var title = doc.getElementById('edit-title');
+    title.focus(); title.selectionStart = 0; title.selectionEnd = 6;
+    doc.getElementById('redact-button').focus();
+    doc.getElementById('redact-button').click();
+    var remaining = Array.from(doc.querySelectorAll('.review-redactable')).filter(function (field) { return field.value.indexOf('SECRET') >= 0; });
+    assert(remaining.length === 0, 'A reviewed field retained selected text: ' + remaining.map(function (field) { return field.value; }).join(' | '));
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var params = new URL(doc.getElementById('share-url').value).hash.slice(1);
+    var payload = new URLSearchParams(params).get('trace');
+    var decoded = await win.Trace.decompressTrace(payload);
+    assert(decoded.indexOf('SECRET') < 0, 'The generated link retained redacted text.');
+    var output = doc.getElementById('edit-final-output');
+    output.value += ' SECRET';
+    output.dispatchEvent(new Event('input', { bubbles: true }));
+    doc.getElementById('generate-link').click();
+    assert(!doc.getElementById('redaction-warning').hidden, 'Reintroduced redacted text did not produce a warning.');
+    assert(!doc.getElementById('share-result').classList.contains('open'), 'A link remained available after a redaction leak.');
+  });
+
+  await test('failed re-review disables generation instead of retaining stale state', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    doc.getElementById('trace-input').value = traceText();
+    doc.getElementById('review-button').click();
+    assert(!doc.getElementById('generate-link').disabled, 'Valid review did not enable generation.');
+    doc.getElementById('trace-input').value = 'not a trace';
+    doc.getElementById('review-button').click();
+    assert(doc.getElementById('generate-link').disabled, 'Failed review left generation enabled.');
+    assert(!doc.getElementById('review').classList.contains('open'), 'Failed review left stale review fields open.');
+  });
+
+  await test('empty edited final output cannot generate a mismatched reader link', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    doc.getElementById('trace-input').value = traceText();
+    doc.getElementById('review-button').click();
+    doc.getElementById('edit-final-output').value = '   ';
+    doc.getElementById('edit-final-output').dispatchEvent(new Event('input', { bubbles: true }));
+    doc.getElementById('generate-link').click();
+    assert(!doc.getElementById('creator-error').hidden, 'Empty final output did not show an error.');
+    assert(!doc.getElementById('share-result').classList.contains('open'), 'Empty final output generated a link.');
+  });
+
+  await test('redaction preserves structural rounds and remaps them by message identity', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    doc.getElementById('trace-input').value = traceText({ title: 'dact' });
+    doc.getElementById('review-button').click();
+    var title = doc.getElementById('edit-title');
+    title.focus(); title.selectionStart = 0; title.selectionEnd = 4;
+    doc.getElementById('redact-button').click();
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    assert(doc.getElementById('redaction-warning').hidden, 'Text inside [redacted] caused a false leak warning.');
+
+    win = await loadCreator(); doc = win.document;
+    var roundsTrace = `TRACE
+Project 1
+2026
+Tool
+
+FINAL OUTPUT:
+First sentence.
+
+SESSION RECORD:
+[2]
+MESSAGE: Wrong message.
+ROLE: prompt
+
+[12]
+MESSAGE: Correct message.
+ROLE: prompt
+
+UNIT RECORD:
+[UNIT 1]
+TEXT: First sentence.
+TYPE: prompted
+ROUNDS: 12
+END TRACE`;
+    doc.getElementById('trace-input').value = roundsTrace;
+    doc.getElementById('review-button').click();
+    title = doc.getElementById('edit-title');
+    title.focus(); title.selectionStart = 8; title.selectionEnd = 9;
+    doc.getElementById('redact-button').click();
+    var rounds = doc.querySelector('[data-unit-rounds]');
+    assert(rounds.value === '12', 'Redaction changed the structural ROUNDS value.');
+    assert(!rounds.classList.contains('review-redactable'), 'ROUNDS remained part of content redaction.');
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var decoded = await win.Trace.decompressTrace(payload);
+    var shared = win.Trace.parseTrace(decoded);
+    assert(win.Trace.messagesForUnit(shared, shared.units[0])[0].message === 'Correct message.', 'ROUNDS remapped to the wrong message.');
+    assert(decoded.indexOf('1') < 0, 'A redacted digit survived in generated record numbers.');
+    rounds.value = '[redacted]2'; rounds.dispatchEvent(new Event('input', { bubbles: true }));
+    doc.getElementById('generate-link').click();
+    assert(!doc.getElementById('creator-error').hidden && doc.getElementById('creator-error').textContent.indexOf('malformed rounds') >= 0, 'Malformed ROUNDS were not rejected.');
+    assert(!doc.getElementById('share-result').classList.contains('open'), 'A link remained open after malformed ROUNDS.');
+    ['[12', '12]', '0', '9007199254740993'].forEach(function (invalid) {
+      rounds.value = invalid; rounds.dispatchEvent(new Event('input', { bubbles: true }));
+      doc.getElementById('generate-link').click();
+      assert(doc.getElementById('creator-error').textContent.indexOf('malformed rounds') >= 0, 'Malformed ROUNDS were accepted: ' + invalid);
+      assert(!doc.getElementById('share-result').classList.contains('open'), 'A link opened for malformed ROUNDS: ' + invalid);
+    });
+
+    win = await loadCreator(); doc = win.document;
+    doc.getElementById('trace-input').value = traceText({ title: 'reaction' });
+    doc.getElementById('review-button').click();
+    title = doc.getElementById('edit-title');
+    title.focus(); title.selectionStart = 0; title.selectionEnd = 8;
+    doc.getElementById('redact-button').click();
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    assert(doc.getElementById('redaction-warning').hidden, 'Structural role text was treated as redactable content.');
+  });
+
+  await test('loading the sample invalidates stale review and share state', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    doc.getElementById('trace-input').value = traceText();
+    doc.getElementById('review-button').click();
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    doc.getElementById('load-sample').click();
+    await waitFor(function () { return doc.getElementById('trace-input').value.indexOf('The Update') >= 0; });
+    assert(doc.getElementById('generate-link').disabled, 'Loading a sample left Generate enabled.');
+    assert(!doc.getElementById('review').classList.contains('open'), 'Loading a sample left stale review open.');
+    assert(!doc.getElementById('share-result').classList.contains('open'), 'Loading a sample left a stale share link open.');
+  });
+
+  await test('legacy unit prompts become Timeline messages in the shared payload', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    var legacy = `TRACE\nLegacy\n2026\nTool\n\nFINAL OUTPUT:\nHello.\n\nUNIT RECORD:\n[UNIT 1]\nTEXT: Hello.\nPROMPT: Say hello.\nREACTION: Avoid "Hi".\nTYPE: prompted\nEND TRACE`;
+    doc.getElementById('trace-input').value = legacy;
+    doc.getElementById('review-button').click();
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var shared = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    assert(shared.sessionMessages.length === 2, 'Legacy prompt and reaction were not converted to Timeline messages.');
+    assert(shared.units[0].rounds.length === 2, 'Legacy unit does not reference its converted messages.');
+    assert(shared.sessionMessages.map(function (message) { return message.role; }).join(',') === 'prompt,reaction', 'Converted legacy message roles are wrong.');
+  });
+
+  await test('deleting every message keeps session metadata out of final output', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    doc.getElementById('trace-input').value = traceText({ human: 'By hand.' });
+    doc.getElementById('review-button').click();
+    Array.from(doc.querySelectorAll('.review-message [data-delete]')).forEach(function (button) { button.click(); });
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var shared = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    assert(shared.finalOutput === 'First sentence. Second sentence.', 'Empty session metadata leaked into final output.');
+    assert(shared.sessionMessages.length === 0, 'Deleted messages returned in the shared payload.');
+    assert(shared.humanAdditions[0] === 'By hand.', 'Human additions were lost from an empty session.');
+  });
+
+  await test('legacy conversion does not reuse dangling round IDs', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    var mixed = traceText()
+      .replace('TYPE: prompted\nROUNDS: 1', 'TYPE: prompted\nROUNDS: 2')
+      .replace('TEXT: Second sentence.\nTYPE: prompted\nROUNDS: 2', 'TEXT: Second sentence.\nPROMPT: Legacy second paragraph.\nTYPE: prompted');
+    doc.getElementById('trace-input').value = mixed;
+    doc.getElementById('review-button').click();
+    doc.querySelectorAll('.review-message [data-delete]')[1].click();
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var shared = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    assert(shared.units[0].rounds.length === 0, 'A dangling round reference attached to the converted legacy prompt.');
+    var legacyUnit = shared.units[1];
+    var legacyMessages = win.Trace.messagesForUnit(shared, legacyUnit);
+    assert(legacyMessages.length === 1 && legacyMessages[0].message === 'Legacy second paragraph.', 'Legacy prompt was linked to the wrong paragraph.');
+  });
+
+  await test('blank messages are removed before identity-based round remapping', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    var duplicate = `TRACE
+Blank message
+2026
+Tool
+
+FINAL OUTPUT:
+First sentence.
+
+SESSION RECORD:
+[1]
+MESSAGE: Remove me.
+ROLE: prompt
+
+[1]
+MESSAGE: Keep me.
+ROLE: edit
+
+UNIT RECORD:
+[UNIT 1]
+TEXT: First sentence.
+TYPE: prompted
+ROUNDS: 1
+END TRACE`;
+    doc.getElementById('trace-input').value = duplicate;
+    doc.getElementById('review-button').click();
+    var firstMessage = doc.querySelector('.review-message textarea');
+    firstMessage.value = '';
+    firstMessage.dispatchEvent(new Event('input', { bubbles: true }));
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var shared = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    var messages = win.Trace.messagesForUnit(shared, shared.units[0]);
+    assert(messages.length === 1 && messages[0].message === 'Keep me.', 'The paragraph retained a blank or wrong message reference.');
+    assert(!shared.warnings.length, 'Blank message removal left a dangling round warning.');
+  });
+
+  await test('refilling an emptied message restores its identity and rounds', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    var single = `TRACE
+Refill message
+2026
+Tool
+
+FINAL OUTPUT:
+First sentence.
+
+SESSION RECORD:
+[1]
+MESSAGE: Original message.
+ROLE: prompt
+
+UNIT RECORD:
+[UNIT 1]
+TEXT: First sentence.
+TYPE: prompted
+ROUNDS: 1
+END TRACE`;
+    doc.getElementById('trace-input').value = single;
+    doc.getElementById('review-button').click();
+    var message = doc.querySelector('.review-message textarea');
+    message.value = '';
+    message.dispatchEvent(new Event('input', { bubbles: true }));
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var firstShare = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    assert(firstShare.sessionMessages.length === 0 && firstShare.units[0].rounds.length === 0, 'The empty message was not filtered from the payload.');
+
+    message.value = 'Restored message.';
+    message.dispatchEvent(new Event('input', { bubbles: true }));
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var secondShare = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    var linked = win.Trace.messagesForUnit(secondShare, secondShare.units[0]);
+    assert(linked.length === 1 && linked[0].message === 'Restored message.', 'The refilled message identity or round was lost.');
+  });
+
+  await test('blank linked messages fall back to reviewed legacy prompts', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    var legacyFallback = `TRACE
+Legacy fallback
+2026
+Tool
+
+FINAL OUTPUT:
+First sentence.
+
+SESSION RECORD:
+[12]
+MESSAGE: Remove me.
+ROLE: prompt
+
+UNIT RECORD:
+[UNIT 1]
+TEXT: First sentence.
+PROMPT: Keep the legacy prompt.
+TYPE: prompted
+ROUNDS: 12
+END TRACE`;
+    doc.getElementById('trace-input').value = legacyFallback;
+    doc.getElementById('review-button').click();
+    var message = doc.querySelector('.review-message textarea');
+    message.value = '';
+    message.dispatchEvent(new Event('input', { bubbles: true }));
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var shared = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    var linked = win.Trace.messagesForUnit(shared, shared.units[0]);
+    assert(linked.length === 1 && linked[0].message === 'Keep the legacy prompt.', 'The legacy prompt was not restored to the Timeline.');
+    assert(shared.sessionMessages.length === 1 && shared.units[0].rounds.length === 1, 'Legacy fallback left missing Timeline attribution.');
+  });
+
+  await test('creator preview uses the same stable message IDs as the shared payload', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    doc.getElementById('trace-input').value = traceText();
+    doc.getElementById('review-button').click();
+    doc.querySelectorAll('.review-message [data-delete]')[0].click();
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var shared = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    var previewIds = Array.from(doc.querySelectorAll('#creator-preview .trace-message')).map(function (message) { return message.dataset.message; });
+    assert(JSON.stringify(previewIds) === JSON.stringify(shared.sessionMessages.map(function (message) { return message.uid; })), 'Preview message IDs differ from the shared reader.');
+  });
+
+  document.getElementById('status').textContent = failures.length ? failures.length + ' browser tests failed.' : 'All browser tests passed.';
+  document.body.dataset.status = failures.length ? 'failed' : 'passed';
+  if (failures.length) document.body.dataset.failures = failures.join(' | ');
+})();
