@@ -185,3 +185,141 @@ test('renders safe Markdown links without placeholder leakage', () => {
   assert.match(html, /<a href="https:\/\/example\.com\/"/);
   assert.doesNotMatch(html, /TRACE.*LINK|§§/);
 });
+
+test('prefers canonical section boundaries over headings in final prose', () => {
+  const raw = `---
+TRACE
+Heading prose
+2026
+Tool
+---
+FINAL OUTPUT:
+Opening paragraph.
+
+## Session Record
+This heading is part of the published piece.
+
+SESSION RECORD:
+[1]
+MESSAGE: Keep the heading.
+ROLE: prompt
+
+UNIT RECORD:
+[UNIT 1]
+TEXT: Opening paragraph.
+TYPE: prompted
+ROUNDS: 1
+END TRACE`;
+  const trace = Trace.parseTrace(raw);
+  assert.match(trace.finalOutput, /## Session Record\nThis heading is part/);
+  assert.equal(trace.sessionMessages[0].message, 'Keep the heading.');
+});
+
+test('preserves Markdown in message values and keeps required None text', () => {
+  const raw = base
+    .replace('MESSAGE: Write this.', 'MESSAGE: **Keep the greeting**')
+    .replace('MESSAGE: Remove "very exciting".', 'MESSAGE: None')
+    .replace('TEXT: Second paragraph.', 'TEXT: None');
+  const trace = Trace.parseTrace(raw);
+  assert.equal(trace.sessionMessages[0].message, '**Keep the greeting**');
+  assert.equal(trace.sessionMessages[1].message, 'None');
+  assert.equal(trace.units[1].text, 'None');
+});
+
+test('strips emphasis only from bold field labels', () => {
+  const raw = base.replace('MESSAGE: Write this.', '**MESSAGE**: **Write this**');
+  assert.equal(Trace.parseTrace(raw).sessionMessages[0].message, '**Write this**');
+});
+
+test('uses the first structurally supported relaxed section boundaries', () => {
+  const raw = `TRACE
+Relaxed
+2026
+Tool
+
+FINAL OUTPUT:
+Opening.
+
+## Session Record
+[1]
+MESSAGE: Keep this literal label in the prompt:\nSESSION RECORD:
+ROLE: prompt
+
+## Unit Record
+[UNIT 1]
+TEXT: Opening.
+TYPE: prompted
+ROUNDS: 1
+END TRACE`;
+  const trace = Trace.parseTrace(raw);
+  assert.equal(trace.sessionMessages.length, 1);
+  assert.match(trace.sessionMessages[0].message, /SESSION RECORD:/);
+  assert.equal(trace.units.length, 1);
+});
+
+test('recognizes canonical empty session records', () => {
+  const raw = `TRACE
+Empty session
+2026
+Tool
+
+FINAL OUTPUT:
+Hello.
+
+SESSION RECORD:
+[HUMAN ADDITIONS]
+TEXT: Added by hand.
+
+UNIT RECORD:
+[UNIT 1]
+TEXT: Hello.
+TYPE: human
+END TRACE`;
+  const trace = Trace.parseTrace(raw);
+  assert.equal(trace.finalOutput, 'Hello.');
+  assert.equal(trace.sessionMessages.length, 0);
+  assert.deepEqual(trace.humanAdditions, ['Added by hand.']);
+});
+
+test('ignores record-shaped section examples inside final-text code fences', () => {
+  const raw = base.replace('First paragraph.', 'Before.\n\n```text\n## SESSION RECORD\n[9]\nMESSAGE: Example only.\nROLE: prompt\n```\n\nAfter.');
+  const trace = Trace.parseTrace(raw);
+  assert.match(trace.finalOutput, /Example only/);
+  assert.deepEqual(trace.sessionMessages.map(message => message.id), [1, 2]);
+});
+
+test('assigns every sentence-level unit that overlaps one paragraph block', () => {
+  const trace = Trace.parseTrace(base.replace('First paragraph.', 'First sentence. Second sentence.')
+    .replace('TEXT: First paragraph.', 'TEXT: First sentence.')
+    .replace('[UNIT 2]\nTEXT: Second paragraph.', '[UNIT 2]\nTEXT: Second sentence.'));
+  const assignments = Trace.assignUnits(trace, Trace.markdownBlocks(trace.finalOutput));
+  assert.deepEqual(assignments[0].units.map(unit => unit.id), [1, 2]);
+});
+
+test('pushback spotlight ignores contractions and preserves quote characters', () => {
+  const html = Trace.spotlightPushback(`That's fine. Remove 'bad phrase', 'don't say this', “worse phrase”, and ‘we’re done’.`);
+  assert.match(html, /That&#39;s fine/);
+  assert.match(html, /&#39;<span class="trace-rejected"><del>bad phrase<\/del><\/span>&#39;/);
+  assert.match(html, /<del>don&#39;t say this<\/del>/);
+  assert.match(html, /“<span class="trace-rejected"><del>worse phrase<\/del><\/span>”/);
+  assert.match(html, /‘<span class="trace-rejected"><del>we’re done<\/del><\/span>’/);
+  assert.equal((html.match(/trace-rejected/g) || []).length, 4);
+});
+
+test('restores Markdown links containing replacement tokens literally', () => {
+  const html = Trace.markdownBlocks('[query](https://example.com/?q=$&)')[0].html;
+  assert.match(html, /href="https:\/\/example\.com\/\?q=\$&amp;"/);
+  assert.doesNotMatch(html, /§§TRACE/);
+});
+
+test('Markdown export indents raw prompt text as literal content', () => {
+  const trace = Trace.parseTrace(base.replace('Write this.', '<script>alert(1)</script> **bold**'));
+  const markdown = Trace.markdownExport(trace);
+  assert.match(markdown, /    <script>alert\(1\)<\/script> \*\*bold\*\*/);
+  assert.doesNotMatch(markdown, /\n<script>/);
+});
+
+test('standalone HTML wraps prose blocks in paragraph elements', () => {
+  const html = Trace.standaloneHtml(Trace.parseTrace(base));
+  assert.match(html, /<article class="text"><p>First paragraph\.<\/p><p>Second paragraph\.<\/p><\/article>/);
+});

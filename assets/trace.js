@@ -28,6 +28,12 @@
     return lines.join('\n');
   }
 
+  function cleanTextValue(value) {
+    if (value == null) return null;
+    var cleaned = trimBlankLines(value);
+    return cleaned || null;
+  }
+
   function cleanNullValue(value) {
     if (value == null) return null;
     var cleaned = trimBlankLines(value).replace(/(?:^|\n)\s*-{3,}\s*$/g, '');
@@ -54,7 +60,17 @@
 
   function fieldMatch(line, fields) {
     var candidate = String(line || '').replace(/^\s*[-*+]\s+/, '').trimStart();
-    var match = candidate.match(/^(?:\*\*|__|\*|_)?\s*([A-Za-z ]+?)\s*:\s*(?:\*\*|__|\*|_)?\s?(.*)$/);
+    var opener = candidate.match(/^(\*\*|__|\*|_)/);
+    var match;
+    if (opener) {
+      var markerText = opener[1];
+      var rest = candidate.slice(markerText.length);
+      var escapedMarker = markerText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      match = rest.match(new RegExp('^\\s*([A-Za-z ]+?)\\s*' + escapedMarker + '\\s*:\\s?(.*)$')) ||
+        rest.match(new RegExp('^\\s*([A-Za-z ]+?)\\s*:\\s*' + escapedMarker + '\\s?(.*)$'));
+    } else {
+      match = candidate.match(/^\s*([A-Za-z ]+?)\s*:\s?(.*)$/);
+    }
     if (!match) return null;
     var name = match[1].trim().toUpperCase();
     if (fields.indexOf(name) < 0) return null;
@@ -117,9 +133,55 @@
     return match ? Number(match[1]) : null;
   }
 
+  function canonicalLabel(line, label) {
+    var value = String(line || '').trim();
+    if (/^(?:#{1,6}|[-*+])\s/.test(value)) return false;
+    var wrappers = ['**', '__', '*', '_'];
+    wrappers.some(function (wrapper) {
+      if (value.indexOf(wrapper) === 0 && value.lastIndexOf(wrapper) === value.length - wrapper.length) {
+        value = value.slice(wrapper.length, -wrapper.length).trim();
+        return true;
+      }
+      return false;
+    });
+    return value.replace(/:$/, '').trim().toUpperCase() === label;
+  }
+
+  function nextRecordLine(lines, index) {
+    for (var i = index + 1; i < lines.length; i++) {
+      if (!lines[i].trim() || /^\s*(?:-{3,}|```[^`]*)\s*$/.test(lines[i])) continue;
+      return i;
+    }
+    return -1;
+  }
+
+  function supportsRelaxedSection(lines, index, label) {
+    if (label !== 'SESSION RECORD' && label !== 'UNIT RECORD') return true;
+    var markerIndex = nextRecordLine(lines, index);
+    if (markerIndex < 0) return false;
+    var kind = label === 'SESSION RECORD' ? 'message' : 'unit';
+    if (marker(lines[markerIndex], kind) == null) return false;
+    var expected = label === 'SESSION RECORD' ? ['MESSAGE'] : ['TEXT'];
+    for (var i = markerIndex + 1; i < Math.min(lines.length, markerIndex + 8); i++) {
+      if (fieldMatch(lines[i], expected)) return true;
+      if (marker(lines[i], kind) != null) return false;
+    }
+    return false;
+  }
+
   function sectionIndex(lines, label, start) {
+    var fence = null;
     for (var i = start || 0; i < lines.length; i++) {
-      if (isLabel(lines[i], label)) return i;
+      if (label === 'TRACE' && (canonicalLabel(lines[i], label) || isLabel(lines[i], label))) return i;
+      var fenceMatch = String(lines[i] || '').match(/^\s*(`{3,}|~{3,})/);
+      if (fenceMatch) {
+        if (!fence) fence = fenceMatch[1].charAt(0);
+        else if (fence === fenceMatch[1].charAt(0)) fence = null;
+        continue;
+      }
+      if (fence) continue;
+      if (canonicalLabel(lines[i], label)) return i;
+      if (isLabel(lines[i], label) && supportsRelaxedSection(lines, i, label)) return i;
     }
     return -1;
   }
@@ -130,8 +192,8 @@
     var traceStart = sectionIndex(lines, 'TRACE', 0);
     var finalIndex = sectionIndex(lines, 'FINAL OUTPUT', Math.max(0, traceStart));
     var sessionIndex = sectionIndex(lines, 'SESSION RECORD', Math.max(0, finalIndex));
-    var unitIndex = sectionIndex(lines, 'UNIT RECORD', Math.max(0, finalIndex));
-    var endIndex = sectionIndex(lines, 'END TRACE', Math.max(0, unitIndex));
+    var unitIndex = sectionIndex(lines, 'UNIT RECORD', sessionIndex >= 0 ? sessionIndex + 1 : Math.max(0, finalIndex));
+    var endIndex = sectionIndex(lines, 'END TRACE', unitIndex >= 0 ? unitIndex + 1 : Math.max(0, finalIndex));
     var trace = {
       title: '', date: '', tool: '', finalOutput: '',
       sessionMessages: [], humanAdditions: [], units: [], raw: raw,
@@ -186,7 +248,7 @@
       positions.forEach(function (position, index) {
         var next = positions[index + 1] ? positions[index + 1].index : messageLines.length;
         var fields = parseFields(messageLines.slice(position.index + 1, next), ['MESSAGE', 'ROLE']);
-        var message = cleanNullValue(fields.MESSAGE);
+        var message = cleanTextValue(fields.MESSAGE);
         if (message) trace.sessionMessages.push({
           id: position.id,
           uid: 'message-' + position.id + '-' + index,
@@ -216,7 +278,7 @@
         trace.units.push({
           id: position.id,
           uid: 'unit-' + position.id + '-' + index,
-          text: cleanNullValue(fields.TEXT) || '',
+          text: cleanTextValue(fields.TEXT) || '',
           prompt: cleanNullValue(fields.PROMPT),
           reaction: cleanNullValue(fields.REACTION),
           type: normalizeType(fields.TYPE),
@@ -346,7 +408,7 @@
       .replace(/__([^_\n]+)__/g, '<strong>$1</strong>')
       .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
       .replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>');
-    tokens.forEach(function (token, index) { text = text.replace('§§TRACE' + index + '§§', token); });
+    tokens.forEach(function (token, index) { text = text.replace('§§TRACE' + index + '§§', function () { return token; }); });
     return text;
   }
 
@@ -359,7 +421,7 @@
     function flushParagraph() {
       if (!paragraph.length) return;
       var raw = paragraph.join('\n');
-      blocks.push({ kind: 'p', raw: raw, plain: raw, html: inlineMarkdown(raw).replace(/\n/g, '<br>') });
+      blocks.push({ kind: 'p', raw: raw, plain: raw, html: '<p>' + inlineMarkdown(raw).replace(/\n/g, '<br>') + '</p>' });
       paragraph = [];
     }
 
@@ -420,13 +482,18 @@
 
   function spotlightPushback(value) {
     var text = String(value || '');
-    var regex = /(["“‘'])([^"”’'\n]{2,120})(["”’'])/g;
+    var regex = /(“)([^”\n]{2,120})(”)(?=$|[\s.,!?;:)\]}])|(")([^"\n]{2,120})(")(?=$|[\s.,!?;:)\]}])|(‘)([^\n]{2,120}?)(’)(?=$|[\s.,!?;:)\]}])|(^|[\s([{])(')([^\n]{2,120}?)(')(?=$|[\s.,!?;:)\]}])/gm;
     var result = '';
     var cursor = 0;
     var match;
     while ((match = regex.exec(text))) {
-      result += escapeHtml(text.slice(cursor, match.index));
-      result += '<span class="trace-rejected"><del>' + escapeHtml(match[2]) + '</del></span>';
+      var prefix = match[10] || '';
+      var opener = match[1] || match[4] || match[7] || match[11];
+      var content = match[2] || match[5] || match[8] || match[12];
+      var closer = match[3] || match[6] || match[9] || match[13];
+      var quoteStart = match.index + prefix.length;
+      result += escapeHtml(text.slice(cursor, quoteStart));
+      result += escapeHtml(opener) + '<span class="trace-rejected"><del>' + escapeHtml(content) + '</del></span>' + escapeHtml(closer);
       cursor = match.index + match[0].length;
     }
     return (result + escapeHtml(text.slice(cursor))).replace(/\n/g, '<br>');
@@ -483,10 +550,10 @@
     });
     return blocks.map(function (block, index) {
       var span = blockSpans[index];
-      var match = unitSpans.filter(function (unitSpan) {
+      var matches = unitSpans.filter(function (unitSpan) {
         return span.start >= 0 && unitSpan.start >= 0 && span.start < unitSpan.end && span.end > unitSpan.start;
-      })[0];
-      return { block: block, unit: match ? match.unit : null };
+      }).map(function (unitSpan) { return unitSpan.unit; });
+      return { block: block, units: matches };
     });
   }
 
@@ -503,16 +570,20 @@
   function traceDocumentHtml(trace, assignments) {
     var lastByUnit = {};
     assignments.forEach(function (assignment, index) {
-      if (assignment.unit) lastByUnit[assignment.unit.uid] = index;
+      assignment.units.forEach(function (unit) { lastByUnit[unit.uid] = index; });
     });
     return assignments.map(function (assignment, index) {
-      var unit = assignment.unit;
-      var uid = unit ? unit.uid : 'plain-' + index;
-      var type = unit && unit.type === 'human' ? 'human' : 'assisted';
-      var isLast = unit && lastByUnit[uid] === index;
-      return '<div class="trace-piece trace-piece-' + type + '" id="piece-' + escapeAttr(uid) + '-' + index + '" data-unit="' + escapeAttr(uid) + '"' + (unit ? ' tabindex="0" role="button" aria-expanded="false"' : '') + '>' +
-        renderMarker(unit) + '<div class="trace-piece-body">' + assignment.block.html + '</div></div>' +
-        (isLast ? '<div class="trace-inline-thread" id="inline-' + escapeAttr(uid) + '" aria-hidden="true">' + threadHtml(trace, unit) + '</div>' : '');
+      var units = assignment.units;
+      var refs = units.map(function (unit) { return unit.uid; }).join(' ');
+      var type = units.length && units.every(function (unit) { return unit.type === 'human'; }) ? 'human' : 'assisted';
+      var controls = units.length ? '<div class="trace-disclosures">' + units.map(function (unit) {
+        return '<button class="trace-disclosure" type="button" data-unit-control="' + escapeAttr(unit.uid) + '" aria-expanded="false" aria-label="Show steering for paragraph ' + escapeAttr(unit.id) + '">' + renderMarker(unit) + '</button>';
+      }).join('') + '</div>' : '';
+      var threads = units.filter(function (unit) { return lastByUnit[unit.uid] === index; }).map(function (unit) {
+        return '<div class="trace-inline-thread" id="inline-' + escapeAttr(unit.uid) + '" aria-hidden="true">' + threadHtml(trace, unit) + '</div>';
+      }).join('');
+      return '<div class="trace-piece trace-piece-' + type + '" id="piece-' + index + '"' + (refs ? ' data-unit-refs="' + escapeAttr(refs) + '"' : '') + '>' +
+        controls + '<div class="trace-piece-body">' + assignment.block.html + '</div></div>' + threads;
     }).join('');
   }
 
@@ -553,6 +624,7 @@
 
     var viewer = container.querySelector('.trace-viewer');
     var state = { view: 'annotated', open: null, all: false, step: 0, filtered: false };
+    var compactQuery = window.matchMedia('(max-width: 1023px)');
 
     function unitByUid(uid) { return trace.units.filter(function (unit) { return unit.uid === uid; })[0]; }
     function setView(view) {
@@ -564,18 +636,6 @@
         viewer.querySelector('.trace-show-all').setAttribute('aria-pressed', 'false');
         viewer.querySelector('.trace-show-all').textContent = 'Show all';
       }
-      viewer.querySelectorAll('.trace-piece').forEach(function (piece) {
-        if (!piece.dataset.unit || piece.dataset.unit.indexOf('plain-') === 0) return;
-        if (view === 'annotated') {
-          piece.setAttribute('tabindex', '0');
-          piece.setAttribute('role', 'button');
-          piece.setAttribute('aria-expanded', 'false');
-        } else {
-          piece.removeAttribute('tabindex');
-          piece.removeAttribute('role');
-          piece.removeAttribute('aria-expanded');
-        }
-      });
       viewer.querySelectorAll('[data-view]').forEach(function (button) {
         if (button.getAttribute('role') === 'tab') button.setAttribute('aria-selected', String(button.dataset.view === view));
       });
@@ -583,7 +643,8 @@
     }
 
     function closeUnit() {
-      viewer.querySelectorAll('.trace-piece[aria-expanded]').forEach(function (piece) { piece.setAttribute('aria-expanded', 'false'); });
+      viewer.querySelectorAll('.trace-disclosure').forEach(function (control) { control.setAttribute('aria-expanded', 'false'); });
+      viewer.querySelectorAll('.trace-piece').forEach(function (piece) { piece.classList.remove('unit-open'); });
       viewer.querySelectorAll('.trace-inline-thread').forEach(function (thread) { thread.classList.remove('open'); thread.setAttribute('aria-hidden', 'true'); });
       viewer.querySelector('.trace-margin').innerHTML = '';
       state.open = null;
@@ -591,13 +652,15 @@
 
     function openUnit(uid, scroll, forceInline) {
       var unit = unitByUid(uid);
-      var piece = viewer.querySelector('[data-unit="' + cssEscape(uid) + '"]');
-      if (!unit || !piece) return;
+      var control = viewer.querySelector('[data-unit-control="' + cssEscape(uid) + '"]');
+      var piece = control ? control.closest('.trace-piece') : null;
+      if (!unit || !piece || !control) return;
       if (!state.all) closeUnit();
-      viewer.querySelectorAll('[data-unit="' + cssEscape(uid) + '"]').forEach(function (relatedPiece) { relatedPiece.setAttribute('aria-expanded', 'true'); });
+      viewer.querySelectorAll('[data-unit-control="' + cssEscape(uid) + '"]').forEach(function (relatedControl) { relatedControl.setAttribute('aria-expanded', 'true'); });
+      viewer.querySelectorAll('[data-unit-refs~="' + cssEscape(uid) + '"]').forEach(function (relatedPiece) { relatedPiece.classList.add('unit-open'); });
       state.open = uid;
       var inline = viewer.querySelector('#inline-' + cssEscape(uid));
-      var useInline = forceInline || state.all || window.matchMedia('(max-width: 1023px)').matches;
+      var useInline = forceInline || state.all || compactQuery.matches;
       if (useInline) {
         inline.classList.add('open'); inline.setAttribute('aria-hidden', 'false');
       } else {
@@ -633,7 +696,7 @@
       viewer.querySelectorAll('.trace-message').forEach(function (item) { item.classList.toggle('active', item.dataset.message === message.uid); });
       viewer.querySelectorAll('.trace-piece').forEach(function (piece) { piece.classList.remove('trace-shaped'); });
       unitsForMessage(trace, message).forEach(function (unit) {
-        viewer.querySelectorAll('[data-unit="' + cssEscape(unit.uid) + '"]').forEach(function (piece) { piece.classList.add('trace-shaped'); });
+        viewer.querySelectorAll('[data-unit-refs~="' + cssEscape(unit.uid) + '"]').forEach(function (piece) { piece.classList.add('trace-shaped'); });
       });
       var status = viewer.querySelector('#trace-step-status');
       if (status) status.textContent = 'Message ' + (state.step + 1) + ' of ' + messages.length;
@@ -647,8 +710,8 @@
       var viewButton = event.target.closest('[role="tab"][data-view]');
       if (viewButton) return setView(viewButton.dataset.view);
       if (event.target.closest('.trace-show-all')) return showAll();
-      var piece = event.target.closest('.trace-piece[role="button"]');
-      if (piece && !event.target.closest('a')) return toggleUnit(piece.dataset.unit);
+      var disclosure = event.target.closest('[data-unit-control]');
+      if (disclosure) return toggleUnit(disclosure.dataset.unitControl);
       var stepButton = event.target.closest('[data-step]');
       if (stepButton) return stepTo(state.step + Number(stepButton.dataset.step), true);
       var unitLink = event.target.closest('[data-go-unit]');
@@ -656,6 +719,8 @@
       var messageLink = event.target.closest('[data-go-message]');
       if (messageLink) {
         event.preventDefault(); setView('timeline');
+        var targetMessage = trace.sessionMessages.filter(function (message) { return message.uid === messageLink.dataset.goMessage; })[0];
+        if (state.filtered && targetMessage && targetMessage.role !== 'reaction') setPushbackFilter(false);
         var list = visibleMessages();
         var index = list.findIndex(function (message) { return message.uid === messageLink.dataset.goMessage; });
         stepTo(index < 0 ? 0 : index, true); return;
@@ -668,28 +733,32 @@
       if (exportButton) return handleExport(exportButton.dataset.export, trace, state, viewer, options.baseUrl);
     });
 
-    viewer.addEventListener('keydown', function (event) {
-      var piece = event.target.closest('.trace-piece[role="button"]');
-      if (piece && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); toggleUnit(piece.dataset.unit); }
-    });
-
     var filter = viewer.querySelector('#trace-pushbacks-only');
-    filter.addEventListener('change', function () {
-      state.filtered = filter.checked;
+    function setPushbackFilter(value) {
+      state.filtered = value;
+      filter.checked = value;
       viewer.querySelectorAll('.trace-message').forEach(function (message) { message.hidden = state.filtered && message.dataset.role !== 'reaction'; });
       stepTo(0, false);
-    });
+    }
+    filter.addEventListener('change', function () { setPushbackFilter(filter.checked); });
 
     function keyboard(event) {
-      if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
       if (event.key === 'j' || event.key === 'ArrowRight') { if (state.view === 'timeline') { event.preventDefault(); stepTo(state.step + 1, true); } }
       if (event.key === 'k' || event.key === 'ArrowLeft') { if (state.view === 'timeline') { event.preventDefault(); stepTo(state.step - 1, true); } }
-      if (event.key.toLowerCase() === 'a') { event.preventDefault(); showAll(); }
+      if (event.key.toLowerCase() === 'a' && state.view === 'annotated' && !/BUTTON|A/.test(document.activeElement.tagName)) { event.preventDefault(); showAll(); }
     }
     document.addEventListener('keydown', keyboard);
 
+    function syncThreadPlacement() {
+      if (state.view === 'annotated' && state.open && !state.all) openUnit(state.open, false, compactQuery.matches);
+    }
+    if (compactQuery.addEventListener) compactQuery.addEventListener('change', syncThreadPlacement);
+    else compactQuery.addListener(syncThreadPlacement);
+
     var deep = deepLinkParams();
-    if (deep.p) { setView('annotated'); openUnit(deep.p, true, false); flash(viewer.querySelector('[data-unit="' + cssEscape(deep.p) + '"]')); }
+    if (deep.p) { setView('annotated'); openUnit(deep.p, true, false); var deepControl = viewer.querySelector('[data-unit-control="' + cssEscape(deep.p) + '"]'); flash(deepControl && deepControl.closest('.trace-piece')); }
     else if (deep.m) {
       setView('timeline');
       var messageIndex = visibleMessages().findIndex(function (message) { return message.uid === deep.m; });
@@ -701,13 +770,18 @@
       var most = trace.units.filter(function (unit) { return unit.type !== 'human'; }).sort(function (a, b) { return messagesForUnit(trace, b).length - messagesForUnit(trace, a).length; })[0];
       if (most) openUnit(most.uid, false, false);
     } else {
-      var first = viewer.querySelector('.trace-piece[role="button"]');
+      var firstControl = viewer.querySelector('.trace-disclosure');
+      var first = firstControl && firstControl.closest('.trace-piece');
       if (first) {
         var cue = document.createElement('div'); cue.className = 'trace-mobile-cue'; cue.textContent = 'Tap a marked paragraph to see how it was shaped.';
         first.insertAdjacentElement('afterend', cue);
       }
     }
-    return { destroy: function () { document.removeEventListener('keydown', keyboard); }, setView: setView, openUnit: openUnit };
+    return { destroy: function () {
+      document.removeEventListener('keydown', keyboard);
+      if (compactQuery.removeEventListener) compactQuery.removeEventListener('change', syncThreadPlacement);
+      else compactQuery.removeListener(syncThreadPlacement);
+    }, setView: setView, openUnit: openUnit };
   }
 
   function cssEscape(value) {
@@ -786,12 +860,16 @@
     return String(value || 'trace').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'trace';
   }
 
+  function markdownLiteral(value) {
+    return String(value || '').split('\n').map(function (line) { return '    ' + line; }).join('\n');
+  }
+
   function markdownExport(trace) {
     var result = trace.finalOutput + '\n\n---\n\n## How this was shaped\n';
     trace.units.forEach(function (unit) {
       result += '\n<details>\n<summary>' + (unit.type === 'human' ? 'Written by author' : 'Prompts for paragraph ' + unit.id) + '</summary>\n\n';
       if (unit.type === 'human') result += 'Written directly by the author.\n';
-      else messagesForUnit(trace, unit).forEach(function (message) { result += '**' + (ROLE_LABELS[message.role] || 'Ask') + ' ' + message.id + ':**\n\n' + message.message + '\n\n'; });
+      else messagesForUnit(trace, unit).forEach(function (message) { result += '**' + (ROLE_LABELS[message.role] || 'Ask') + ' ' + message.id + ':**\n\n' + markdownLiteral(message.message) + '\n\n'; });
       result += '</details>\n';
     });
     return result;
@@ -882,7 +960,11 @@
     escapeHtml: escapeHtml,
     escapeAttr: escapeAttr,
     markdownBlocks: markdownBlocks,
+    assignUnits: assignUnits,
     messagesForUnit: messagesForUnit,
+    spotlightPushback: spotlightPushback,
+    markdownExport: markdownExport,
+    standaloneHtml: standaloneHtml,
     summary: summary,
     mount: mount,
     copyText: copyText,

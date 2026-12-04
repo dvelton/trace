@@ -54,6 +54,8 @@ Parser tests use Node's built-in test runner:
 node --test tests/trace.test.js
 ```
 
+With the site running locally, open http://localhost:8000/tests/browser.html to run the dependency-free browser checks.
+
 ## License
 
 MIT

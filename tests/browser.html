@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trace browser tests</title>
+  <link rel="stylesheet" href="../assets/trace.css">
+</head>
+<body>
+  <main class="site-shell-narrow">
+    <h1>Trace browser tests</h1>
+    <p id="status">Running...</p>
+    <ol id="results"></ol>
+    <div id="fixture"></div>
+    <iframe id="creator-frame" title="Creator test frame" style="position:fixed;left:-10000px;width:2px;height:2px;border:0"></iframe>
+  </main>
+  <script src="../assets/trace.js"></script>
+  <script src="browser-tests.js"></script>
+</body>
+</html>

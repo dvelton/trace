@@ -5,10 +5,12 @@
   var error = document.getElementById('creator-error');
   var review = document.getElementById('review');
   var share = document.getElementById('share-result');
+  var generateButton = document.getElementById('generate-link');
   var trace = null;
-  var focusedMessage = null;
+  var focusedEditable = null;
   var previewInstance = null;
   var reviewVersion = 0;
+  var redactions = [];
 
   function showError(message) {
     error.hidden = false;
@@ -25,23 +27,8 @@
     document.getElementById('creator-preview').innerHTML = '';
   }
 
-  function upgradeLegacyUnits(parsed) {
-    var nextId = parsed.sessionMessages.reduce(function (max, message) { return Math.max(max, message.id); }, 0) + 1;
-    parsed.units.forEach(function (unit) {
-      if (unit.rounds.length) return;
-      [['prompt', unit.prompt], ['reaction', unit.reaction]].forEach(function (entry) {
-        if (!entry[1]) return;
-        var existing = parsed.sessionMessages.filter(function (message) { return message.role === entry[0] && message.message === entry[1]; })[0];
-        if (!existing) {
-          existing = { id: nextId, uid: 'message-' + nextId + '-legacy', message: entry[1], role: entry[0] };
-          parsed.sessionMessages.push(existing);
-          nextId += 1;
-        }
-        unit.rounds.push(existing.id);
-      });
-      unit.prompt = null;
-      unit.reaction = null;
-    });
+  function setGenerateEnabled(enabled) {
+    generateButton.disabled = !enabled;
   }
 
   async function copyPrompt() {
@@ -54,21 +41,30 @@
   async function loadSample() {
     var response = await fetch('../examples/data/the-update.trace');
     input.value = await response.text();
+    input.dispatchEvent(new Event('input', { bubbles: true }));
     input.focus();
   }
 
   function parseForReview() {
     clearError();
     try {
-      trace = Trace.parseTrace(input.value);
-      if (!trace.finalOutput || !trace.units.length) throw new Error('A Trace needs FINAL OUTPUT and UNIT RECORD sections. Paste the complete output from the AI.');
-      upgradeLegacyUnits(trace);
+      var parsed = Trace.parseTrace(input.value);
+      if (!parsed.finalOutput || !parsed.units.length) throw new Error('A Trace needs FINAL OUTPUT and UNIT RECORD sections. Paste the complete output from the AI.');
+      trace = parsed;
+      redactions = [];
       invalidateShare();
       renderReview();
       review.classList.add('open');
       share.classList.remove('open');
+      setGenerateEnabled(true);
       review.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    } catch (reason) { showError(reason.message || 'This Trace could not be parsed.'); }
+    } catch (reason) {
+      trace = null;
+      invalidateShare();
+      review.classList.remove('open');
+      setGenerateEnabled(false);
+      showError(reason.message || 'This Trace could not be parsed.');
+    }
   }
 
   function renderReview() {
@@ -79,10 +75,22 @@
     document.getElementById('edit-title').value = trace.title;
     document.getElementById('edit-date').value = trace.date;
     document.getElementById('edit-tool').value = trace.tool;
+    document.getElementById('edit-final-output').value = trace.finalOutput;
     document.getElementById('review-warnings').innerHTML = trace.warnings.length ? '<ul>' + trace.warnings.map(function (warning) { return '<li>' + Trace.escapeHtml(warning) + '</li>'; }).join('') + '</ul>' : 'No parser warnings.';
+    document.getElementById('redaction-warning').hidden = true;
+    var humanList = document.getElementById('human-editor');
+    humanList.innerHTML = trace.humanAdditions.length ? trace.humanAdditions.map(function (addition, index) {
+      return '<div class="review-item" data-human-index="' + index + '"><label>Human addition ' + (index + 1) + '<textarea class="review-redactable">' + Trace.escapeHtml(addition) + '</textarea></label></div>';
+    }).join('') : '<p class="creator-intro">No human additions were recorded.</p>';
     var list = document.getElementById('message-editor');
-    list.innerHTML = trace.sessionMessages.map(function (message, index) {
-      return '<div class="review-message" data-uid="' + Trace.escapeAttr(message.uid) + '"><div class="review-message-head"><span>Message ' + Trace.escapeHtml(message.id) + '</span><select aria-label="Role for message ' + Trace.escapeHtml(message.id) + '"><option value="prompt"' + (message.role === 'prompt' ? ' selected' : '') + '>Ask</option><option value="reaction"' + (message.role === 'reaction' ? ' selected' : '') + '>Pushback</option><option value="edit"' + (message.role === 'edit' ? ' selected' : '') + '>Edit</option></select><button type="button" data-delete>Delete</button></div><textarea aria-label="Message ' + Trace.escapeHtml(message.id) + '">' + Trace.escapeHtml(message.message) + '</textarea></div>';
+    list.innerHTML = trace.sessionMessages.map(function (message) {
+      return '<div class="review-message" data-uid="' + Trace.escapeAttr(message.uid) + '"><div class="review-message-head"><span>Message ' + Trace.escapeHtml(message.id) + '</span><select aria-label="Role for message ' + Trace.escapeHtml(message.id) + '"><option value="prompt"' + (message.role === 'prompt' ? ' selected' : '') + '>Ask</option><option value="reaction"' + (message.role === 'reaction' ? ' selected' : '') + '>Pushback</option><option value="edit"' + (message.role === 'edit' ? ' selected' : '') + '>Edit</option></select><button type="button" data-delete>Delete</button></div><textarea class="review-redactable" aria-label="Message ' + Trace.escapeHtml(message.id) + '">' + Trace.escapeHtml(message.message) + '</textarea></div>';
+    }).join('');
+    document.getElementById('unit-editor').innerHTML = trace.units.map(function (unit) {
+      var legacy = '';
+      if (unit.prompt != null) legacy += '<label>Legacy prompt<textarea class="review-redactable" data-unit-prompt>' + Trace.escapeHtml(unit.prompt) + '</textarea></label>';
+      if (unit.reaction != null) legacy += '<label>Legacy reaction<textarea class="review-redactable" data-unit-reaction>' + Trace.escapeHtml(unit.reaction) + '</textarea></label>';
+      return '<div class="review-item" data-unit-uid="' + Trace.escapeAttr(unit.uid) + '"><div class="review-item-grid"><label>Paragraph ' + Trace.escapeHtml(unit.id) + '<textarea class="review-redactable" data-unit-text>' + Trace.escapeHtml(unit.text) + '</textarea></label><div><label>Type<select data-unit-type><option value="prompted"' + (unit.type === 'prompted' ? ' selected' : '') + '>AI-assisted</option><option value="hybrid"' + (unit.type === 'hybrid' ? ' selected' : '') + '>Hybrid</option><option value="human"' + (unit.type === 'human' ? ' selected' : '') + '>Written by author</option></select></label><label>Rounds<input class="review-redactable" data-unit-rounds value="' + Trace.escapeAttr(unit.rounds.join(', ')) + '"></label></div></div>' + legacy + '</div>';
     }).join('');
   }
 
@@ -90,6 +98,8 @@
     trace.title = document.getElementById('edit-title').value.trim();
     trace.date = document.getElementById('edit-date').value.trim();
     trace.tool = document.getElementById('edit-tool').value.trim();
+    trace.finalOutput = document.getElementById('edit-final-output').value;
+    trace.humanAdditions = Array.prototype.map.call(document.querySelectorAll('#human-editor textarea'), function (area) { return area.value; }).filter(function (value) { return value.trim(); });
     var byUid = {};
     trace.sessionMessages.forEach(function (message) { byUid[message.uid] = message; });
     var messages = [];
@@ -99,24 +109,146 @@
       messages.push({ id: original.id, uid: original.uid, message: item.querySelector('textarea').value, role: item.querySelector('select').value });
     });
     trace.sessionMessages = messages;
+    var unitsByUid = {};
+    trace.units.forEach(function (unit) { unitsByUid[unit.uid] = unit; });
+    trace.units = Array.prototype.map.call(document.querySelectorAll('[data-unit-uid]'), function (item) {
+      var original = unitsByUid[item.dataset.unitUid];
+      var prompt = item.querySelector('[data-unit-prompt]');
+      var reaction = item.querySelector('[data-unit-reaction]');
+      return {
+        id: original.id,
+        uid: original.uid,
+        text: item.querySelector('[data-unit-text]').value,
+        prompt: prompt && prompt.value.trim() ? prompt.value : null,
+        reaction: reaction && reaction.value.trim() ? reaction.value : null,
+        type: item.querySelector('[data-unit-type]').value,
+        rounds: (item.querySelector('[data-unit-rounds]').value.match(/\d+/g) || []).map(Number).filter(function (round, index, values) { return round > 0 && values.indexOf(round) === index; })
+      };
+    });
+  }
+
+  function traceTextValues(value) {
+    var values = [value.title, value.date, value.tool, value.finalOutput].concat(value.humanAdditions);
+    value.sessionMessages.forEach(function (message) { values.push(message.message); });
+    value.units.forEach(function (unit) { values.push(unit.text, unit.prompt || '', unit.reaction || '', unit.rounds.join(', ')); });
+    return values;
+  }
+
+  function remainingRedactions(values) {
+    return redactions.filter(function (redaction) {
+      return values.some(function (value) { return String(value || '').split('[redacted]').join('').indexOf(redaction) >= 0; });
+    });
+  }
+
+  function updateRedactionWarning() {
+    var values = Array.prototype.map.call(document.querySelectorAll('.review-redactable'), function (field) { return field.value; });
+    var remaining = remainingRedactions(values);
+    var warning = document.getElementById('redaction-warning');
+    warning.hidden = remaining.length === 0;
+    warning.textContent = remaining.length ? 'Redaction warning: selected text still appears in ' + remaining.length + ' redaction ' + (remaining.length === 1 ? 'set' : 'sets') + '. Redact every copy before generating the link.' : '';
+    return remaining;
   }
 
   function redactSelection() {
-    if (!focusedMessage) return showError('Select text in a message first.');
-    var start = focusedMessage.selectionStart;
-    var end = focusedMessage.selectionEnd;
+    if (!focusedEditable || typeof focusedEditable.selectionStart !== 'number') return showError('Select text in a review field first.');
+    var start = focusedEditable.selectionStart;
+    var end = focusedEditable.selectionEnd;
     if (start === end) return showError('Select the words you want to redact.');
-    focusedMessage.setRangeText('[redacted]', start, end, 'select');
-    focusedMessage.focus();
+    var selected = focusedEditable.value.slice(start, end);
+    if (redactions.indexOf(selected) < 0) redactions.push(selected);
+    document.querySelectorAll('.review-redactable').forEach(function (field) {
+      field.value = field.value.split(selected).join('[redacted]');
+    });
+    focusedEditable.focus();
     invalidateShare();
+    updateRedactionWarning();
     clearError();
   }
 
+  function prepareShareTrace(value) {
+    var prepared = Trace.parseTrace(Trace.serializeTrace(value));
+    var reserved = {};
+    prepared.sessionMessages.forEach(function (message) { reserved[message.id] = true; });
+    prepared.units.forEach(function (unit) { unit.rounds.forEach(function (round) { reserved[round] = true; }); });
+    var nextId = 1;
+    function nextUnreserved() {
+      while (reserved[nextId]) nextId += 1;
+      reserved[nextId] = true;
+      return nextId++;
+    }
+    prepared.units.forEach(function (unit) {
+      if (unit.rounds.length) return;
+      [['prompt', unit.prompt], ['reaction', unit.reaction]].forEach(function (entry) {
+        if (!entry[1]) return;
+        var existing = prepared.sessionMessages.filter(function (message) { return message.role === entry[0] && message.message === entry[1]; })[0];
+        if (!existing) {
+          var allocated = nextUnreserved();
+          existing = { id: allocated, uid: 'message-' + allocated + '-legacy', message: entry[1], role: entry[0] };
+          prepared.sessionMessages.push(existing);
+        }
+        unit.rounds.push(existing.id);
+      });
+      unit.prompt = null;
+      unit.reaction = null;
+    });
+    function safeId(used, cursor) {
+      var attempts = 0;
+      while (used[cursor] || redactions.some(function (redaction) { return redaction && String(cursor).indexOf(redaction) >= 0; })) {
+        cursor += 1;
+        attempts += 1;
+        if (attempts > 100000) throw new Error('The selected redaction cannot be removed from Trace record numbers.');
+      }
+      used[cursor] = true;
+      return cursor;
+    }
+    var messageMap = {};
+    var usedMessages = {};
+    var messageCursor = 1;
+    prepared.sessionMessages.forEach(function (message) {
+      var oldId = message.id;
+      var newId = safeId(usedMessages, messageCursor);
+      messageCursor = newId + 1;
+      if (messageMap[oldId] == null) messageMap[oldId] = newId;
+      message.id = newId;
+    });
+    prepared.units.forEach(function (unit) {
+      unit.rounds = unit.rounds.map(function (round) { return messageMap[round]; }).filter(Boolean);
+    });
+    var usedUnits = {};
+    var unitCursor = 1;
+    prepared.units.forEach(function (unit) {
+      unit.id = safeId(usedUnits, unitCursor);
+      unitCursor = unit.id + 1;
+    });
+    return prepared;
+  }
+
   async function generate() {
+    if (!trace || generateButton.disabled) return showError('Review a valid Trace before generating a link.');
     syncReview();
+    if (!trace.finalOutput.trim()) {
+      showError('Add final output before generating a link.');
+      return;
+    }
+    var leaks = remainingRedactions(traceTextValues(trace));
+    if (leaks.length) {
+      updateRedactionWarning();
+      showError('The link was not generated because selected text still remains in a reviewed field.');
+      return;
+    }
     var version = reviewVersion;
-    var text = Trace.serializeTrace(trace);
-    trace.raw = text;
+    var shareTrace;
+    try { shareTrace = prepareShareTrace(trace); }
+    catch (error) { showError(error.message); return; }
+    var text = Trace.serializeTrace(shareTrace);
+    var payloadLeaks = remainingRedactions([text]);
+    if (payloadLeaks.length) {
+      var warning = document.getElementById('redaction-warning');
+      warning.hidden = false;
+      warning.textContent = 'Redaction warning: selected text still appears in the generated Trace. Remove or redact every copy before generating the link.';
+      share.classList.remove('open');
+      return;
+    }
     var compressed = await Trace.compressTrace(text);
     if (version !== reviewVersion) return;
     var reader = new URL('../read/', location.href);
@@ -134,7 +266,7 @@
     }
     share.classList.add('open');
     if (previewInstance) previewInstance.destroy();
-    previewInstance = Trace.mount(document.getElementById('creator-preview'), trace, { baseUrl: url });
+    previewInstance = Trace.mount(document.getElementById('creator-preview'), Trace.parseTrace(text), { baseUrl: url });
     share.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
 
@@ -168,25 +300,33 @@
   document.getElementById('load-sample').addEventListener('click', loadSample);
   document.getElementById('review-button').addEventListener('click', parseForReview);
   document.getElementById('redact-button').addEventListener('click', redactSelection);
-  document.getElementById('generate-link').addEventListener('click', generate);
+  generateButton.addEventListener('click', generate);
   document.getElementById('copy-share-url').addEventListener('click', function () {
     Trace.copyText(document.getElementById('share-url').value, document.getElementById('share-url')).then(function () {
       document.getElementById('copy-share-url').textContent = 'Copied';
       setTimeout(function () { document.getElementById('copy-share-url').textContent = 'Copy'; }, 1400);
     });
   });
-  document.getElementById('message-editor').addEventListener('focusin', function (event) {
-    if (event.target.tagName === 'TEXTAREA') focusedMessage = event.target;
+  review.addEventListener('focusin', function (event) {
+    if (event.target.matches('.review-redactable')) focusedEditable = event.target;
   });
   document.getElementById('message-editor').addEventListener('click', function (event) {
     if (!event.target.matches('[data-delete]')) return;
     var row = event.target.closest('.review-message');
-    if (row.contains(focusedMessage)) focusedMessage = null;
+    if (focusedEditable && row.contains(focusedEditable)) focusedEditable = null;
     row.remove();
     invalidateShare();
+    updateRedactionWarning();
   });
-  review.addEventListener('input', function () { invalidateShare(); });
-  review.addEventListener('change', function () { invalidateShare(); });
+  review.addEventListener('input', function () { invalidateShare(); updateRedactionWarning(); });
+  review.addEventListener('change', function () { invalidateShare(); updateRedactionWarning(); });
+  input.addEventListener('input', function () {
+    if (!trace && !review.classList.contains('open')) return;
+    trace = null;
+    invalidateShare();
+    review.classList.remove('open');
+    setGenerateEnabled(false);
+  });
   window.addEventListener('hashchange', loadLegacyViewer);
   loadLegacyViewer();
 })();

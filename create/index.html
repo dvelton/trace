@@ -32,16 +32,31 @@
       <h2 id="review-title">Review before sharing</h2>
       <div id="review-summary" class="review-summary"></div>
       <div class="review-fields">
-        <label>Title<input id="edit-title" type="text"></label>
-        <label>Date<input id="edit-date" type="text"></label>
-        <label>Tool<input id="edit-tool" type="text"></label>
+        <label>Title<input id="edit-title" class="review-redactable" type="text"></label>
+        <label>Date<input id="edit-date" class="review-redactable" type="text"></label>
+        <label>Tool<input id="edit-tool" class="review-redactable" type="text"></label>
       </div>
       <div id="review-warnings" class="review-warnings"></div>
-      <h3>Messages</h3>
-      <p class="creator-intro">Edit or delete messages before sharing. To hide selected words, select them in a message and use Redact selection.</p>
-      <div id="message-editor"></div>
-      <div class="redact-row"><button id="redact-button" class="button-secondary" type="button">Redact selection</button><span>Redactions appear as [redacted].</span></div>
-      <button id="generate-link" class="button" type="button">Generate reader link</button>
+      <section class="review-section">
+        <h3>Final output</h3>
+        <label>Published text<textarea id="edit-final-output" class="review-redactable"></textarea></label>
+      </section>
+      <section class="review-section">
+        <h3>Human additions</h3>
+        <div id="human-editor"></div>
+      </section>
+      <section class="review-section">
+        <h3>Messages</h3>
+        <p class="creator-intro">Edit or delete messages before sharing.</p>
+        <div id="message-editor"></div>
+      </section>
+      <section class="review-section">
+        <h3>Paragraph records</h3>
+        <div id="unit-editor"></div>
+      </section>
+      <div class="redact-row"><button id="redact-button" class="button-secondary" type="button">Redact selection everywhere</button><span>Select text in any field. Every exact copy will become [redacted].</span></div>
+      <p id="redaction-warning" class="redaction-warning" role="alert" hidden></p>
+      <button id="generate-link" class="button" type="button" disabled>Generate reader link</button>
 
       <div id="share-result" class="share-result">
         <label for="share-url">Reader link</label>
