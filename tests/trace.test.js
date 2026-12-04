@@ -184,6 +184,9 @@ test('print CSS shows the finished article from Timeline at responsive print wid
   const css = fs.readFileSync(path.join(__dirname, '..', 'assets', 'trace.css'), 'utf8');
   assert.match(css, /@media print[\s\S]*\.trace-reader-grid \{ display: block; \}/);
   assert.match(css, /@media print[\s\S]*\.trace-viewer\[data-view="timeline"\] \.trace-reader-grid \{ display: block !important; position: static; max-height: none; overflow: visible;/);
+  assert.match(css, /@media print[\s\S]*\.trace-viewer\[data-view="timeline"\] \.trace-piece\.trace-shaped \.trace-piece-body \{ margin-left: 0; padding-left: 0; border-left: 0; background: transparent;/);
+  assert.match(css, /@media \(forced-colors: active\)[\s\S]*forced-color-adjust: none;[\s\S]*background: Highlight;[\s\S]*color: HighlightText;/);
+  assert.match(css, /@media \(forced-colors: active\)[\s\S]*\.trace-piece-body blockquote \{[\s\S]*color: inherit;/);
 });
 
 test('section separators do not leak or multiply across round trips', () => {

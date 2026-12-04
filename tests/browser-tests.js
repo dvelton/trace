@@ -10,6 +10,18 @@
     if (!condition) throw new Error(message);
   }
 
+  function contrastRatio(first, second) {
+    function luminance(color) {
+      var channels = color.match(/[\d.]+/g).slice(0, 3).map(function (value) {
+        value = Number(value) / 255;
+        return value <= .04045 ? value / 12.92 : Math.pow((value + .055) / 1.055, 2.4);
+      });
+      return .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
+    }
+    var values = [luminance(first), luminance(second)].sort(function (a, b) { return b - a; });
+    return (values[0] + .05) / (values[1] + .05);
+  }
+
   async function test(name, fn) {
     try {
       await fn();
@@ -240,7 +252,7 @@ END TRACE`;
     var instance;
     try {
       document.documentElement.style.scrollBehavior = 'auto';
-      var timelineOutput = 'First sentence.\n\n' + Array.from({ length: 50 }, function (_, index) { return 'Filler passage ' + (index + 1) + ' keeps the finished piece long enough to scroll.'; }).join('\n\n') + '\n\nSecond sentence.';
+      var timelineOutput = 'First sentence.\n\n' + Array.from({ length: 50 }, function (_, index) { return 'Filler passage ' + (index + 1) + ' keeps the finished piece long enough to scroll.'; }).join('\n\n') + '\n\n> Second sentence.';
       instance = Trace.mount(fixture, Trace.parseTrace(traceText({ output: timelineOutput, unit1: 'First sentence.', unit2: 'Second sentence.' })));
       fixture.querySelector('[data-view="timeline"]').click();
       if (innerWidth >= 1024) {
@@ -249,20 +261,40 @@ END TRACE`;
         window.scrollTo({ top: Math.max(0, partialTop), behavior: 'instant' });
         layout.getBoundingClientRect();
         fixture.querySelector('[data-step="1"]').click();
-        await waitFor(function () {
-          var active = fixture.querySelector('.trace-message.active').getBoundingClientRect();
-          var shaped = fixture.querySelector('.trace-piece.trace-shaped').getBoundingClientRect();
-          var controlsRect = fixture.querySelector('.trace-timeline-controls').getBoundingClientRect();
-          var timelineRect = fixture.querySelector('.trace-timeline').getBoundingClientRect();
-          var activeFits = active.height <= timelineRect.bottom - controlsRect.bottom;
-          var activeVisible = activeFits
-            ? active.top >= controlsRect.bottom - 1 && active.bottom <= timelineRect.bottom + 1
-            : active.top >= controlsRect.bottom - 1 && active.top < timelineRect.bottom;
-          return activeVisible && shaped.top >= 0 && shaped.bottom <= innerHeight && controlsRect.top >= 0 && controlsRect.bottom <= innerHeight;
-        });
+        if (matchMedia('(forced-colors: active)').matches) {
+          await waitFor(function () { return fixture.querySelector('.trace-message.active').dataset.message === 'message-2-1'; });
+        } else {
+          await waitFor(function () {
+            var active = fixture.querySelector('.trace-message.active').getBoundingClientRect();
+            var shaped = fixture.querySelector('.trace-piece.trace-shaped').getBoundingClientRect();
+            var controlsRect = fixture.querySelector('.trace-timeline-controls').getBoundingClientRect();
+            var timelineRect = fixture.querySelector('.trace-timeline').getBoundingClientRect();
+            var activeFits = active.height <= timelineRect.bottom - controlsRect.bottom;
+            var activeVisible = activeFits
+              ? active.top >= controlsRect.bottom - 1 && active.bottom <= timelineRect.bottom + 1
+              : active.top >= controlsRect.bottom - 1 && active.top < timelineRect.bottom;
+            return activeVisible && shaped.top >= 0 && shaped.bottom <= innerHeight && controlsRect.top >= 0 && controlsRect.bottom <= innerHeight;
+          });
+        }
         var pageScroll = window.scrollY;
         var shapedPiece = fixture.querySelector('.trace-piece.trace-shaped');
         assert(shapedPiece && shapedPiece.textContent.indexOf('Second sentence.') >= 0, 'Timeline did not highlight the shaped passage.');
+        await new Promise(function (resolve) { setTimeout(resolve, 200); });
+        var shapedStyle = getComputedStyle(shapedPiece.querySelector('.trace-piece-body'));
+        assert(shapedStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' && shapedStyle.backgroundColor !== 'transparent', 'Timeline shaped passage does not keep a visible background.');
+        assert(contrastRatio(shapedStyle.backgroundColor, getComputedStyle(document.body).backgroundColor) >= 1.4, 'Timeline shaped passage fill is too faint against the page.');
+        var shapedBodyRect = shapedPiece.querySelector('.trace-piece-body').getBoundingClientRect();
+        var readerRect = fixture.querySelector('.trace-reader-grid').getBoundingClientRect();
+        var edgeWidth = parseFloat(shapedStyle.borderLeftWidth);
+        assert(edgeWidth >= 4 && shapedStyle.borderLeftStyle === 'solid', 'Timeline shaped passage does not have a strong edge.');
+        assert(shapedBodyRect.left >= readerRect.left - 1 && shapedBodyRect.left + edgeWidth <= readerRect.right + 1, 'Timeline shaped passage edge is clipped outside the reader pane.');
+        if (matchMedia('(forced-colors: active)').matches) {
+          assert(shapedStyle.forcedColorAdjust === 'none', 'Forced-colors mode is allowed to erase the active passage treatment.');
+          assert(contrastRatio(shapedStyle.backgroundColor, shapedStyle.color) >= 4.5, 'Forced-colors active passage does not preserve readable contrast.');
+          var quoteStyle = getComputedStyle(shapedPiece.querySelector('blockquote'));
+          assert(quoteStyle.color === shapedStyle.color, 'Forced-colors shaped blockquote does not inherit the selected passage text color.');
+          assert(contrastRatio(shapedStyle.backgroundColor, quoteStyle.color) >= 4.5, 'Forced-colors shaped blockquote text does not preserve readable contrast.');
+        }
         assert(getComputedStyle(fixture.querySelector('.trace-content-layout')).display === 'grid', 'Desktop Timeline is not two columns.');
         assert(getComputedStyle(fixture.querySelector('.trace-reader-grid')).display !== 'none', 'Desktop Timeline hides the finished piece.');
         fixture.querySelector('[data-step="-1"]').click();
@@ -281,7 +313,22 @@ END TRACE`;
         assert(getComputedStyle(fixture.querySelector('.trace-reader-grid')).display === 'none', 'Mobile Timeline shows the full duplicate piece.');
         var snippets = fixture.querySelector('.trace-message.active .trace-message-snippets');
         assert(snippets && getComputedStyle(snippets).display !== 'none' && snippets.textContent.indexOf('"Second sentence."') >= 0, 'Mobile Timeline does not show the shaped passage snippet.');
+        var snippetStyle = getComputedStyle(snippets.querySelector('a'));
+        assert(contrastRatio(snippetStyle.backgroundColor, getComputedStyle(document.body).backgroundColor) >= 1.4, 'Mobile shaped passage snippet fill is too faint against the page.');
+        assert(snippetStyle.borderLeftWidth === '4px' && snippetStyle.borderLeftStyle === 'solid', 'Mobile shaped passage snippet does not have a strong edge.');
+        if (matchMedia('(forced-colors: active)').matches) assert(snippetStyle.forcedColorAdjust === 'none', 'Forced-colors mode erases the mobile active passage treatment.');
       }
+      fixture.querySelector('[data-view="annotated"]').click();
+      var annotatedStyle = getComputedStyle(shapedPiece.querySelector('.trace-piece-body'));
+      if (!matchMedia('(forced-colors: active)').matches) {
+        await waitFor(function () { return getComputedStyle(shapedPiece.querySelector('.trace-piece-body')).backgroundColor === 'rgba(0, 0, 0, 0)'; });
+        annotatedStyle = getComputedStyle(shapedPiece.querySelector('.trace-piece-body'));
+      }
+      assert(annotatedStyle.borderLeftWidth === '0px' && annotatedStyle.forcedColorAdjust === 'auto', 'Timeline highlight edge leaked into Annotated view.');
+      fixture.querySelector('[data-view="clean"]').click();
+      var cleanStyle = getComputedStyle(shapedPiece.querySelector('.trace-piece-body'));
+      if (!matchMedia('(forced-colors: active)').matches) assert(cleanStyle.backgroundColor === 'rgba(0, 0, 0, 0)', 'Timeline highlight leaked into Clean view.');
+      assert(cleanStyle.borderLeftWidth === '0px' && cleanStyle.forcedColorAdjust === 'auto', 'Timeline highlight edge leaked into Clean view.');
     } finally {
       if (instance) instance.destroy();
       fixture.innerHTML = '';

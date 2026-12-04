@@ -5,7 +5,7 @@
   --muted: #665c50;
   --line: #d7cebf;
   --amber: #a9682d;
-  --amber-soft: #f3e5d2;
+  --amber-soft: #e2c295;
   --terracotta: #9a4f38;
   --green: #35735a;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
@@ -125,7 +125,6 @@ button { cursor: pointer; }
 .trace-message-snippets { display: none; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--line); font: 14px/1.45 var(--sans); }
 .trace-message-snippets-label { margin-bottom: 6px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .trace-message-snippets a { display: block; margin-top: 5px; text-decoration: none; }
-.trace-shaped { animation: trace-highlight 1.6s ease; }
 .trace-flash { animation: trace-highlight 1.6s ease; }
 @keyframes trace-highlight { 0%, 100% { background: transparent; } 25% { background: #f4dfbb; } }
 .trace-export { margin-top: 50px; padding-top: 22px; border-top: 1px solid var(--line); }
@@ -148,6 +147,12 @@ button { cursor: pointer; }
 .trace-viewer[data-view="timeline"] .trace-margin, .trace-viewer[data-view="timeline"] .trace-show-all, .trace-viewer[data-view="timeline"] .trace-disclosures { display: none; }
 .trace-viewer[data-view="timeline"] .trace-reader-grid { display: block; position: sticky; top: 20px; max-width: none; max-height: calc(100vh - 40px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 .trace-viewer[data-view="timeline"] .trace-piece { display: block; }
+.trace-viewer[data-view="timeline"] .trace-piece.trace-shaped .trace-piece-body {
+  margin-left: 0;
+  padding-left: 10px;
+  border-left: 4px solid var(--amber);
+  background: var(--amber-soft);
+}
 
 .creator { padding: 28px 0 70px; }
 .creator h1 { margin: 34px 0 12px; font-size: 42px; font-weight: 400; line-height: 1.15; }
@@ -205,6 +210,7 @@ button { cursor: pointer; }
   .trace-viewer[data-view="timeline"] .trace-timeline { position: static; max-height: none; overflow: visible; padding-right: 0; }
   .trace-viewer[data-view="timeline"] .trace-reader-grid { display: none; }
   .trace-message.active .trace-message-snippets { display: block; }
+  .trace-message.active .trace-message-snippets a { padding: 7px 10px; border-left: 4px solid var(--amber); border-radius: 0 4px 4px 0; background: var(--amber-soft); }
 }
 @media (max-width: 700px) {
   body { font-size: 17px; }
@@ -232,6 +238,19 @@ button { cursor: pointer; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+@media (forced-colors: active) {
+  .trace-viewer[data-view="timeline"] .trace-piece.trace-shaped .trace-piece-body,
+  .trace-message.active .trace-message-snippets a {
+    forced-color-adjust: none;
+    border-left-color: HighlightText;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .trace-viewer[data-view="timeline"] .trace-piece.trace-shaped .trace-piece-body blockquote {
+    border-left-color: currentColor;
+    color: inherit;
+  }
+}
 @media print {
   body { background: white; color: black; }
   .site-nav, .trace-toolbar, .trace-export, .trace-timeline { display: none !important; }
@@ -241,5 +260,6 @@ button { cursor: pointer; }
   .trace-viewer[data-view="timeline"] .trace-reader-grid { display: block !important; position: static; max-height: none; overflow: visible; padding-right: 0; }
   .trace-margin, .trace-inline-thread, .trace-disclosures { display: none !important; }
   .trace-piece { display: block; break-inside: avoid; }
-  .trace-piece-body { margin: 0; padding: 0; }
+  .trace-piece-body { margin: 0; padding: 0; transition: none; }
+  .trace-viewer[data-view="timeline"] .trace-piece.trace-shaped .trace-piece-body { margin-left: 0; padding-left: 0; border-left: 0; background: transparent; color: inherit; box-shadow: none; forced-color-adjust: auto; }
 }
