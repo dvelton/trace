@@ -410,6 +410,21 @@ test('Markdown export preserves blockquote syntax', () => {
   assert.match(Trace.markdownExport(trace), /^> A quotation/);
 });
 
+test('Markdown export does not let unmatched code delimiters suppress escaping', () => {
+  const trace = Trace.parseTrace(base);
+  trace.finalOutput = '> ~~~js\n> a < b && ready\n~~~\n\nLater <script>alert(1)</script>\n\n> ~~~text\n> example\n\nSeparate <em>quote prose</em>.\n> ~~~\n\n`unmatched\n## Heading\n<em>heading prose</em>\nclosing`\n\n## Heading `\nParagraph <em>after heading</em>.\nclosing`\n\n```unclosed\nParagraph <em>after rejected fence</em>.\n\n`a <\nb && ready`\n\n> `quoted a <\n> b && ready`';
+  const markdown = Trace.markdownExport(trace);
+  assert.match(markdown, /> a &lt; b &amp;&amp; ready/);
+  assert.match(markdown, /Later &lt;script>alert\(1\)&lt;\/script>/);
+  assert.match(markdown, /Separate &lt;em>quote prose&lt;\/em>/);
+  assert.match(markdown, /## Heading\n&lt;em>heading prose&lt;\/em>/);
+  assert.match(markdown, /## Heading `\nParagraph &lt;em>after heading&lt;\/em>/);
+  assert.match(markdown, /```unclosed\nParagraph &lt;em>after rejected fence&lt;\/em>/);
+  assert.match(markdown, /`a <\nb && ready`/);
+  assert.match(markdown, /> `quoted a <\n> b && ready`/);
+  assert.doesNotMatch(markdown, /Later <script>|Separate <em>|\n<em>heading prose|Paragraph <em>/);
+});
+
 test('standalone HTML wraps prose blocks in paragraph elements', () => {
   const html = Trace.standaloneHtml(Trace.parseTrace(base));
   assert.match(html, /<article class="text"><p>First paragraph\.<\/p><p>Second paragraph\.<\/p><\/article>/);

@@ -914,10 +914,35 @@
     var fence = null;
     var inlineLength = 0;
     function escapeText(text) { return text.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+    function containerInfo(line) {
+      var match = line.match(/^((?: {0,3}> ?)*)(.*)$/);
+      return { prefix: match[1], quoteDepth: (match[1].match(/>/g) || []).length, content: match[2] };
+    }
     function markdownFence(line) {
-      var match = line.match(/^((?: {0,3}> ?)* {0,3})(`{3,}|~{3,})(.*)$/);
-      if (!match || (match[2].charAt(0) === '`' && match[3].indexOf('`') >= 0)) return null;
-      return { character: match[2].charAt(0), length: match[2].length, suffix: match[3] };
+      var info = containerInfo(line);
+      var match = info.content.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if (!match || (match[1].charAt(0) === '`' && match[2].indexOf('`') >= 0)) return null;
+      return { character: match[1].charAt(0), length: match[1].length, suffix: match[2], quoteDepth: info.quoteDepth };
+    }
+    function hasFenceClose(lineIndex, opening) {
+      for (var index = lineIndex + 1; index < lines.length; index++) {
+        if (opening.quoteDepth && containerInfo(lines[index]).quoteDepth < opening.quoteDepth) return false;
+        var candidate = markdownFence(lines[index]);
+        if (candidate && candidate.character === opening.character && candidate.length >= opening.length &&
+            candidate.quoteDepth === opening.quoteDepth && !candidate.suffix.trim()) return true;
+      }
+      return false;
+    }
+    function looksLikeFence(content) {
+      return /^ {0,3}(?:`{3,}|~{3,})/.test(content);
+    }
+    function startsHtmlBlock(content) {
+      return /^ {0,3}(?:<!--|<\?|<![A-Z]|<!\[CDATA\[|<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul|script|style|pre)(?:\s|\/?>|$))/i.test(content);
+    }
+    function startsParagraphBlock(content) {
+      return !content.trim() || looksLikeFence(content) || /^ {0,3}#{1,6}(?:\s|$)/.test(content) ||
+        /^ {0,3}(?:[-+*]|\d+[.)])\s+/.test(content) || /^ {4}/.test(content) ||
+        /^ {0,3}(?:(?:[-*_]\s*){3,}$|(?:=+|-+)\s*$)/.test(content) || startsHtmlBlock(content);
     }
     function escapedBacktick(line, position) {
       var slashes = 0;
@@ -925,8 +950,13 @@
       return slashes % 2 === 1;
     }
     function hasInlineClose(lineIndex, position, length) {
+      var openingInfo = containerInfo(lines[lineIndex]);
+      var sameLineOnly = startsParagraphBlock(openingInfo.content) || looksLikeFence(openingInfo.content);
       for (var index = lineIndex; index < lines.length; index++) {
-        if (index > lineIndex && (!lines[index].trim() || markdownFence(lines[index]))) return false;
+        if (index > lineIndex) {
+          var info = containerInfo(lines[index]);
+          if (sameLineOnly || info.quoteDepth !== openingInfo.quoteDepth || startsParagraphBlock(info.content)) return false;
+        }
         var ticks = /`+/g;
         ticks.lastIndex = index === lineIndex ? position : 0;
         var candidate;
@@ -938,12 +968,15 @@
     }
     return lines.map(function (line, lineIndex) {
       var fenceMatch = markdownFence(line);
-      if (!inlineLength && fenceMatch) {
-        if (!fence) fence = { character: fenceMatch.character, length: fenceMatch.length };
-        else if (fence.character === fenceMatch.character && fenceMatch.length >= fence.length && !fenceMatch.suffix.trim()) fence = null;
+      if (fence) {
+        if (fenceMatch && fence.character === fenceMatch.character && fenceMatch.length >= fence.length &&
+            fence.quoteDepth === fenceMatch.quoteDepth && !fenceMatch.suffix.trim()) fence = null;
         return line;
       }
-      if (fence) return line;
+      if (!inlineLength && fenceMatch && hasFenceClose(lineIndex, fenceMatch)) {
+        fence = { character: fenceMatch.character, length: fenceMatch.length, quoteDepth: fenceMatch.quoteDepth };
+        return line;
+      }
       var result = '';
       var cursor = 0;
       var match;
