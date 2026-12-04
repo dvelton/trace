@@ -28,6 +28,51 @@
     return lines.join('\n');
   }
 
+  function unwrapOuterDocumentFence(lines) {
+    function hasDocumentLabel(start, end) {
+      for (var index = start; index < end; index++) {
+        if (isLabel(lines[index], 'TRACE') || isLabel(lines[index], 'FINAL OUTPUT')) return true;
+      }
+      return false;
+    }
+    for (var i = 0; i < lines.length; i++) {
+      var opening = String(lines[i] || '').match(/^\s*(`{3,}|~{3,})(.*)$/);
+      if (!opening) continue;
+      var delimiter = opening[1];
+      var character = delimiter.charAt(0);
+      var closing = -1;
+      for (var j = i + 1; j < lines.length; j++) {
+        var candidate = String(lines[j] || '').match(/^\s*(`{3,}|~{3,})\s*$/);
+        if (candidate && candidate[1].charAt(0) === character && candidate[1].length >= delimiter.length) {
+          closing = j;
+          break;
+        }
+      }
+      if (closing < 0) continue;
+      var first = i + 1;
+      while (first < closing && (!lines[first].trim() || /^\s*-{3,}\s*$/.test(lines[first]))) first++;
+      if (first < closing && (isLabel(lines[first], 'TRACE') || isLabel(lines[first], 'FINAL OUTPUT')) &&
+          !hasDocumentLabel(0, i) && !hasDocumentLabel(closing + 1, lines.length)) {
+        var unwrapped = lines.slice();
+        unwrapped[i] = '';
+        unwrapped[closing] = 'END TRACE';
+        return unwrapped;
+      }
+      i = closing;
+    }
+    return lines;
+  }
+
+  function stripClosingSeparators(lines) {
+    var cleaned = lines.slice();
+    while (cleaned.length && !cleaned[cleaned.length - 1].trim()) cleaned.pop();
+    if (cleaned.length && /^\s*-{3,}\s*$/.test(cleaned[cleaned.length - 1])) {
+      cleaned.pop();
+      while (cleaned.length && !cleaned[cleaned.length - 1].trim()) cleaned.pop();
+    }
+    return cleaned;
+  }
+
   function cleanTextValue(value) {
     if (value == null) return null;
     var cleaned = trimBlankLines(value);
@@ -173,10 +218,10 @@
     var fence = null;
     for (var i = start || 0; i < lines.length; i++) {
       if (label === 'TRACE' && (canonicalLabel(lines[i], label) || isLabel(lines[i], label))) return i;
-      var fenceMatch = String(lines[i] || '').match(/^\s*(`{3,}|~{3,})/);
+      var fenceMatch = String(lines[i] || '').match(/^\s*(`{3,}|~{3,})(.*)$/);
       if (fenceMatch) {
-        if (!fence) fence = fenceMatch[1].charAt(0);
-        else if (fence === fenceMatch[1].charAt(0)) fence = null;
+        if (!fence) fence = { character: fenceMatch[1].charAt(0), length: fenceMatch[1].length };
+        else if (fence.character === fenceMatch[1].charAt(0) && fenceMatch[1].length >= fence.length && !fenceMatch[2].trim()) fence = null;
         continue;
       }
       if (fence) continue;
@@ -188,7 +233,7 @@
 
   function parseTrace(input) {
     var raw = String(input || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-    var lines = raw.split('\n');
+    var lines = unwrapOuterDocumentFence(raw.split('\n'));
     var traceStart = sectionIndex(lines, 'TRACE', 0);
     var finalIndex = sectionIndex(lines, 'FINAL OUTPUT', Math.max(0, traceStart));
     var sessionIndex = sectionIndex(lines, 'SESSION RECORD', Math.max(0, finalIndex));
@@ -231,7 +276,7 @@
 
     if (sessionIndex >= 0) {
       var sessionEnd = unitIndex > sessionIndex ? unitIndex : (endIndex > sessionIndex ? endIndex : lines.length);
-      var sessionLines = lines.slice(sessionIndex + 1, sessionEnd);
+      var sessionLines = stripClosingSeparators(lines.slice(sessionIndex + 1, sessionEnd));
       var humanAt = -1;
       for (var s = 0; s < sessionLines.length; s++) {
         if (/^\s*(?:#{1,6}\s*)?\[?HUMAN ADDITIONS?\]?\s*$/i.test(plainLabel(sessionLines[s]))) {
@@ -266,7 +311,7 @@
 
     if (unitIndex >= 0) {
       var unitEnd = endIndex > unitIndex ? endIndex : lines.length;
-      var unitLines = lines.slice(unitIndex + 1, unitEnd);
+      var unitLines = stripClosingSeparators(lines.slice(unitIndex + 1, unitEnd));
       var unitPositions = [];
       unitLines.forEach(function (line, index) {
         var id = marker(line, 'unit');
@@ -864,8 +909,12 @@
     return String(value || '').split('\n').map(function (line) { return '    ' + line; }).join('\n');
   }
 
+  function escapeMarkdownHtml(value) {
+    return String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  }
+
   function markdownExport(trace) {
-    var result = trace.finalOutput + '\n\n---\n\n## How this was shaped\n';
+    var result = escapeMarkdownHtml(trace.finalOutput) + '\n\n---\n\n## How this was shaped\n';
     trace.units.forEach(function (unit) {
       result += '\n<details>\n<summary>' + (unit.type === 'human' ? 'Written by author' : 'Prompts for paragraph ' + unit.id) + '</summary>\n\n';
       if (unit.type === 'human') result += 'Written directly by the author.\n';

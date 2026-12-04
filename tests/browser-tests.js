@@ -177,6 +177,7 @@ END TRACE`;
     assert(doc.querySelector('#human-editor textarea'), 'Human additions were not reviewable.');
     var title = doc.getElementById('edit-title');
     title.focus(); title.selectionStart = 0; title.selectionEnd = 6;
+    doc.getElementById('redact-button').focus();
     doc.getElementById('redact-button').click();
     var remaining = Array.from(doc.querySelectorAll('.review-redactable')).filter(function (field) { return field.value.indexOf('SECRET') >= 0; });
     assert(remaining.length === 0, 'A reviewed field retained selected text: ' + remaining.map(function (field) { return field.value; }).join(' | '));
@@ -218,7 +219,7 @@ END TRACE`;
     assert(!doc.getElementById('share-result').classList.contains('open'), 'Empty final output generated a link.');
   });
 
-  await test('redaction covers record numbers and ignores text inside the redaction marker', async function () {
+  await test('redaction preserves structural rounds and remaps them by message identity', async function () {
     var win = await loadCreator();
     var doc = win.document;
     doc.getElementById('trace-input').value = traceText({ title: 'dact' });
@@ -231,22 +232,54 @@ END TRACE`;
     assert(doc.getElementById('redaction-warning').hidden, 'Text inside [redacted] caused a false leak warning.');
 
     win = await loadCreator(); doc = win.document;
-    var roundsTrace = traceText({ title: '77' }).replace('[1]\nMESSAGE:', '[77]\nMESSAGE:').replace('ROUNDS: 1', 'ROUNDS: 77');
+    var roundsTrace = `TRACE
+Project 1
+2026
+Tool
+
+FINAL OUTPUT:
+First sentence.
+
+SESSION RECORD:
+[2]
+MESSAGE: Wrong message.
+ROLE: prompt
+
+[12]
+MESSAGE: Correct message.
+ROLE: prompt
+
+UNIT RECORD:
+[UNIT 1]
+TEXT: First sentence.
+TYPE: prompted
+ROUNDS: 12
+END TRACE`;
     doc.getElementById('trace-input').value = roundsTrace;
     doc.getElementById('review-button').click();
     title = doc.getElementById('edit-title');
-    title.focus(); title.selectionStart = 0; title.selectionEnd = 2;
+    title.focus(); title.selectionStart = 8; title.selectionEnd = 9;
     doc.getElementById('redact-button').click();
+    var rounds = doc.querySelector('[data-unit-rounds]');
+    assert(rounds.value === '12', 'Redaction changed the structural ROUNDS value.');
+    assert(!rounds.classList.contains('review-redactable'), 'ROUNDS remained part of content redaction.');
     doc.getElementById('generate-link').click();
     await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
     var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
     var decoded = await win.Trace.decompressTrace(payload);
-    assert(decoded.indexOf('77') < 0, 'A redacted value survived in record numbers.');
-    var rounds = doc.querySelector('[data-unit-rounds]');
-    rounds.value = '77'; rounds.dispatchEvent(new Event('input', { bubbles: true }));
+    var shared = win.Trace.parseTrace(decoded);
+    assert(win.Trace.messagesForUnit(shared, shared.units[0])[0].message === 'Correct message.', 'ROUNDS remapped to the wrong message.');
+    assert(decoded.indexOf('1') < 0, 'A redacted digit survived in generated record numbers.');
+    rounds.value = '[redacted]2'; rounds.dispatchEvent(new Event('input', { bubbles: true }));
     doc.getElementById('generate-link').click();
-    assert(!doc.getElementById('redaction-warning').hidden, 'A redacted value reintroduced in ROUNDS was not detected.');
-    assert(!doc.getElementById('share-result').classList.contains('open'), 'A link remained open with a ROUNDS leak.');
+    assert(!doc.getElementById('creator-error').hidden && doc.getElementById('creator-error').textContent.indexOf('malformed rounds') >= 0, 'Malformed ROUNDS were not rejected.');
+    assert(!doc.getElementById('share-result').classList.contains('open'), 'A link remained open after malformed ROUNDS.');
+    ['[12', '12]', '0', '9007199254740993'].forEach(function (invalid) {
+      rounds.value = invalid; rounds.dispatchEvent(new Event('input', { bubbles: true }));
+      doc.getElementById('generate-link').click();
+      assert(doc.getElementById('creator-error').textContent.indexOf('malformed rounds') >= 0, 'Malformed ROUNDS were accepted: ' + invalid);
+      assert(!doc.getElementById('share-result').classList.contains('open'), 'A link opened for malformed ROUNDS: ' + invalid);
+    });
 
     win = await loadCreator(); doc = win.document;
     doc.getElementById('trace-input').value = traceText({ title: 'reaction' });
@@ -255,8 +288,8 @@ END TRACE`;
     title.focus(); title.selectionStart = 0; title.selectionEnd = 8;
     doc.getElementById('redact-button').click();
     doc.getElementById('generate-link').click();
-    assert(!doc.getElementById('redaction-warning').hidden, 'A payload-only redaction leak did not produce a warning.');
-    assert(!doc.getElementById('share-result').classList.contains('open'), 'A link was generated with a payload-only leak.');
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    assert(doc.getElementById('redaction-warning').hidden, 'Structural role text was treated as redactable content.');
   });
 
   await test('loading the sample invalidates stale review and share state', async function () {
@@ -320,6 +353,46 @@ END TRACE`;
     var legacyUnit = shared.units[1];
     var legacyMessages = win.Trace.messagesForUnit(shared, legacyUnit);
     assert(legacyMessages.length === 1 && legacyMessages[0].message === 'Legacy second paragraph.', 'Legacy prompt was linked to the wrong paragraph.');
+  });
+
+  await test('blank messages are removed before identity-based round remapping', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    var duplicate = `TRACE
+Blank message
+2026
+Tool
+
+FINAL OUTPUT:
+First sentence.
+
+SESSION RECORD:
+[1]
+MESSAGE: Remove me.
+ROLE: prompt
+
+[1]
+MESSAGE: Keep me.
+ROLE: edit
+
+UNIT RECORD:
+[UNIT 1]
+TEXT: First sentence.
+TYPE: prompted
+ROUNDS: 1
+END TRACE`;
+    doc.getElementById('trace-input').value = duplicate;
+    doc.getElementById('review-button').click();
+    var firstMessage = doc.querySelector('.review-message textarea');
+    firstMessage.value = '';
+    firstMessage.dispatchEvent(new Event('input', { bubbles: true }));
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var shared = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    var messages = win.Trace.messagesForUnit(shared, shared.units[0]);
+    assert(messages.length === 1 && messages[0].message === 'Keep me.', 'The paragraph retained a blank or wrong message reference.');
+    assert(!shared.warnings.length, 'Blank message removal left a dangling round warning.');
   });
 
   await test('creator preview uses the same stable message IDs as the shared payload', async function () {

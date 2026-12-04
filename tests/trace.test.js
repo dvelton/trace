@@ -288,6 +288,81 @@ test('ignores record-shaped section examples inside final-text code fences', () 
   assert.deepEqual(trace.sessionMessages.map(message => message.id), [1, 2]);
 });
 
+test('keeps shorter backtick fences inside a longer fenced block', () => {
+  const fencedOutput = ['Before.', '', '````markdown', '```js', '## SESSION RECORD', '[9]', 'MESSAGE: Example only.', 'ROLE: prompt', '```', '````', '', 'After.'].join('\n');
+  const trace = Trace.parseTrace(base.replace('First paragraph.', fencedOutput));
+  assert.match(trace.finalOutput, /```js\n## SESSION RECORD/);
+  assert.match(trace.finalOutput, /After\./);
+  assert.deepEqual(trace.sessionMessages.map(message => message.id), [1, 2]);
+});
+
+test('does not unwrap a fenced Trace example inside a real document', () => {
+  const example = ['Before.', '', '```text', 'FINAL OUTPUT:', 'Example output.', 'SESSION RECORD:', '[9]', 'MESSAGE: Example only.', 'ROLE: prompt', 'UNIT RECORD:', '[UNIT 9]', 'TEXT: Example output.', 'TYPE: prompted', 'ROUNDS: 9', 'END TRACE', '```', '', 'After.'].join('\n');
+  const trace = Trace.parseTrace(base.replace('First paragraph.', example));
+  assert.match(trace.finalOutput, /Example only/);
+  assert.match(trace.finalOutput, /After\./);
+  assert.deepEqual(trace.sessionMessages.map(message => message.id), [1, 2]);
+});
+
+test('unwraps final-output-only documents in an outer code fence', () => {
+  const trace = Trace.parseTrace('Intro text.\n```text\nFINAL OUTPUT:\nLegacy final paragraph.\n```\nOutro text.');
+  assert.equal(trace.finalOutput, 'Legacy final paragraph.');
+});
+
+test('strips a closing section separator after a final TEXT field', () => {
+  const raw = `TRACE
+Trailing separator
+2026
+
+FINAL OUTPUT:
+First paragraph.
+
+SESSION RECORD:
+[1]
+MESSAGE: Write it.
+ROLE: prompt
+
+UNIT RECORD:
+[UNIT 1]
+TYPE: prompted
+ROUNDS: 1
+TEXT: First paragraph.
+---
+END TRACE`;
+  const trace = Trace.parseTrace(raw);
+  assert.equal(trace.units[0].text, 'First paragraph.');
+  assert.deepEqual(Trace.assignUnits(trace, Trace.markdownBlocks(trace.finalOutput))[0].units.map(unit => unit.id), [1]);
+});
+
+test('preserves a literal trailing dash line before a structural separator', () => {
+  const raw = `TRACE
+Literal separator
+2026
+
+FINAL OUTPUT:
+Heading
+---
+
+SESSION RECORD:
+[1]
+MESSAGE: Heading
+---
+
+---
+UNIT RECORD:
+[UNIT 1]
+TYPE: prompted
+ROUNDS: 1
+TEXT: Heading
+---
+
+---
+END TRACE`;
+  const trace = Trace.parseTrace(raw);
+  assert.equal(trace.sessionMessages[0].message, 'Heading\n---');
+  assert.equal(trace.units[0].text, 'Heading\n---');
+});
+
 test('assigns every sentence-level unit that overlaps one paragraph block', () => {
   const trace = Trace.parseTrace(base.replace('First paragraph.', 'First sentence. Second sentence.')
     .replace('TEXT: First paragraph.', 'TEXT: First sentence.')
@@ -312,11 +387,20 @@ test('restores Markdown links containing replacement tokens literally', () => {
   assert.doesNotMatch(html, /§§TRACE/);
 });
 
-test('Markdown export indents raw prompt text as literal content', () => {
-  const trace = Trace.parseTrace(base.replace('Write this.', '<script>alert(1)</script> **bold**'));
+test('Markdown export escapes prose HTML while preserving supported Markdown', () => {
+  const trace = Trace.parseTrace(base
+    .replace('First paragraph.', '## Heading\n\nUse **bold** and [a link](https://example.com/).\n\n<script>alert(1)</script>')
+    .replace('Write this.', '<script>alert(1)</script> **bold**'));
   const markdown = Trace.markdownExport(trace);
+  assert.match(markdown, /^## Heading\n\nUse \*\*bold\*\* and \[a link\]\(https:\/\/example\.com\/\)\./);
+  assert.match(markdown, /&lt;script>alert\(1\)&lt;\/script>/);
+  assert.doesNotMatch(markdown, /^<script>|\n<script>/m);
   assert.match(markdown, /    <script>alert\(1\)<\/script> \*\*bold\*\*/);
-  assert.doesNotMatch(markdown, /\n<script>/);
+});
+
+test('Markdown export preserves blockquote syntax', () => {
+  const trace = Trace.parseTrace(base.replace('First paragraph.', '> A quotation'));
+  assert.match(Trace.markdownExport(trace), /^> A quotation/);
 });
 
 test('standalone HTML wraps prose blocks in paragraph elements', () => {

@@ -90,8 +90,23 @@
       var legacy = '';
       if (unit.prompt != null) legacy += '<label>Legacy prompt<textarea class="review-redactable" data-unit-prompt>' + Trace.escapeHtml(unit.prompt) + '</textarea></label>';
       if (unit.reaction != null) legacy += '<label>Legacy reaction<textarea class="review-redactable" data-unit-reaction>' + Trace.escapeHtml(unit.reaction) + '</textarea></label>';
-      return '<div class="review-item" data-unit-uid="' + Trace.escapeAttr(unit.uid) + '"><div class="review-item-grid"><label>Paragraph ' + Trace.escapeHtml(unit.id) + '<textarea class="review-redactable" data-unit-text>' + Trace.escapeHtml(unit.text) + '</textarea></label><div><label>Type<select data-unit-type><option value="prompted"' + (unit.type === 'prompted' ? ' selected' : '') + '>AI-assisted</option><option value="hybrid"' + (unit.type === 'hybrid' ? ' selected' : '') + '>Hybrid</option><option value="human"' + (unit.type === 'human' ? ' selected' : '') + '>Written by author</option></select></label><label>Rounds<input class="review-redactable" data-unit-rounds value="' + Trace.escapeAttr(unit.rounds.join(', ')) + '"></label></div></div>' + legacy + '</div>';
+      return '<div class="review-item" data-unit-uid="' + Trace.escapeAttr(unit.uid) + '"><div class="review-item-grid"><label>Paragraph ' + Trace.escapeHtml(unit.id) + '<textarea class="review-redactable" data-unit-text>' + Trace.escapeHtml(unit.text) + '</textarea></label><div><label>Type<select data-unit-type><option value="prompted"' + (unit.type === 'prompted' ? ' selected' : '') + '>AI-assisted</option><option value="hybrid"' + (unit.type === 'hybrid' ? ' selected' : '') + '>Hybrid</option><option value="human"' + (unit.type === 'human' ? ' selected' : '') + '>Written by author</option></select></label><label>Rounds<input data-unit-rounds value="' + Trace.escapeAttr(unit.rounds.join(', ')) + '"></label></div></div>' + legacy + '</div>';
     }).join('');
+  }
+
+  function parseReviewedRounds(value, unitId) {
+    var cleaned = String(value || '').trim();
+    if (!cleaned) return [];
+    if (!/^(?:\d+(?:\s*[,;]\s*\d+)*|\[\s*\d+(?:\s*[,;]\s*\d+)*\s*\])$/.test(cleaned)) {
+      throw new Error('Paragraph ' + unitId + ' has malformed rounds. Use message numbers separated by commas.');
+    }
+    var rounds = (cleaned.match(/\d+/g) || []).map(Number);
+    if (rounds.some(function (round) { return !Number.isSafeInteger(round) || round <= 0; })) {
+      throw new Error('Paragraph ' + unitId + ' has malformed rounds. Use positive message numbers separated by commas.');
+    }
+    return rounds.filter(function (round, index, values) {
+      return values.indexOf(round) === index;
+    });
   }
 
   function syncReview() {
@@ -106,15 +121,22 @@
     document.querySelectorAll('.review-message').forEach(function (item) {
       var original = byUid[item.dataset.uid];
       if (!original) return;
-      messages.push({ id: original.id, uid: original.uid, message: item.querySelector('textarea').value, role: item.querySelector('select').value });
+      var message = item.querySelector('textarea').value;
+      if (!message.trim()) return;
+      messages.push({ id: original.id, uid: original.uid, message: message, role: item.querySelector('select').value });
     });
     trace.sessionMessages = messages;
+    var messagesById = {};
+    messages.forEach(function (message) {
+      if (messagesById[message.id] == null) messagesById[message.id] = message;
+    });
     var unitsByUid = {};
     trace.units.forEach(function (unit) { unitsByUid[unit.uid] = unit; });
     trace.units = Array.prototype.map.call(document.querySelectorAll('[data-unit-uid]'), function (item) {
       var original = unitsByUid[item.dataset.unitUid];
       var prompt = item.querySelector('[data-unit-prompt]');
       var reaction = item.querySelector('[data-unit-reaction]');
+      var rounds = parseReviewedRounds(item.querySelector('[data-unit-rounds]').value, original.id);
       return {
         id: original.id,
         uid: original.uid,
@@ -122,7 +144,8 @@
         prompt: prompt && prompt.value.trim() ? prompt.value : null,
         reaction: reaction && reaction.value.trim() ? reaction.value : null,
         type: item.querySelector('[data-unit-type]').value,
-        rounds: (item.querySelector('[data-unit-rounds]').value.match(/\d+/g) || []).map(Number).filter(function (round, index, values) { return round > 0 && values.indexOf(round) === index; })
+        rounds: rounds,
+        roundUids: rounds.map(function (round) { return messagesById[round] && messagesById[round].uid; }).filter(Boolean)
       };
     });
   }
@@ -130,7 +153,7 @@
   function traceTextValues(value) {
     var values = [value.title, value.date, value.tool, value.finalOutput].concat(value.humanAdditions);
     value.sessionMessages.forEach(function (message) { values.push(message.message); });
-    value.units.forEach(function (unit) { values.push(unit.text, unit.prompt || '', unit.reaction || '', unit.rounds.join(', ')); });
+    value.units.forEach(function (unit) { values.push(unit.text, unit.prompt || '', unit.reaction || ''); });
     return values;
   }
 
@@ -166,27 +189,43 @@
   }
 
   function prepareShareTrace(value) {
-    var prepared = Trace.parseTrace(Trace.serializeTrace(value));
-    var reserved = {};
-    prepared.sessionMessages.forEach(function (message) { reserved[message.id] = true; });
-    prepared.units.forEach(function (unit) { unit.rounds.forEach(function (round) { reserved[round] = true; }); });
-    var nextId = 1;
-    function nextUnreserved() {
-      while (reserved[nextId]) nextId += 1;
-      reserved[nextId] = true;
-      return nextId++;
-    }
+    var messagesById = {};
+    value.sessionMessages.forEach(function (message) {
+      if (messagesById[message.id] == null) messagesById[message.id] = message;
+    });
+    var prepared = {
+      title: value.title,
+      date: value.date,
+      tool: value.tool,
+      finalOutput: value.finalOutput,
+      humanAdditions: value.humanAdditions.slice(),
+      sessionMessages: value.sessionMessages.map(function (message) {
+        return { id: message.id, uid: message.uid, message: message.message, role: message.role };
+      }),
+      units: value.units.map(function (unit) {
+        return {
+          id: unit.id,
+          uid: unit.uid,
+          text: unit.text,
+          prompt: unit.prompt,
+          reaction: unit.reaction,
+          type: unit.type,
+          rounds: unit.rounds.slice(),
+          roundUids: (unit.roundUids || unit.rounds.map(function (round) { return messagesById[round] && messagesById[round].uid; })).filter(Boolean)
+        };
+      })
+    };
+    var legacyUid = 1;
     prepared.units.forEach(function (unit) {
-      if (unit.rounds.length) return;
+      if (unit.roundUids.length) return;
       [['prompt', unit.prompt], ['reaction', unit.reaction]].forEach(function (entry) {
         if (!entry[1]) return;
         var existing = prepared.sessionMessages.filter(function (message) { return message.role === entry[0] && message.message === entry[1]; })[0];
         if (!existing) {
-          var allocated = nextUnreserved();
-          existing = { id: allocated, uid: 'message-' + allocated + '-legacy', message: entry[1], role: entry[0] };
+          existing = { id: 0, uid: 'legacy-message-' + legacyUid++, message: entry[1], role: entry[0] };
           prepared.sessionMessages.push(existing);
         }
-        unit.rounds.push(existing.id);
+        unit.roundUids.push(existing.uid);
       });
       unit.prompt = null;
       unit.reaction = null;
@@ -205,14 +244,14 @@
     var usedMessages = {};
     var messageCursor = 1;
     prepared.sessionMessages.forEach(function (message) {
-      var oldId = message.id;
       var newId = safeId(usedMessages, messageCursor);
       messageCursor = newId + 1;
-      if (messageMap[oldId] == null) messageMap[oldId] = newId;
+      messageMap[message.uid] = newId;
       message.id = newId;
     });
     prepared.units.forEach(function (unit) {
-      unit.rounds = unit.rounds.map(function (round) { return messageMap[round]; }).filter(Boolean);
+      unit.rounds = unit.roundUids.map(function (uid) { return messageMap[uid]; }).filter(Boolean);
+      delete unit.roundUids;
     });
     var usedUnits = {};
     var unitCursor = 1;
@@ -225,7 +264,8 @@
 
   async function generate() {
     if (!trace || generateButton.disabled) return showError('Review a valid Trace before generating a link.');
-    syncReview();
+    try { syncReview(); }
+    catch (error) { share.classList.remove('open'); showError(error.message); return; }
     if (!trace.finalOutput.trim()) {
       showError('Add final output before generating a link.');
       return;
@@ -241,7 +281,7 @@
     try { shareTrace = prepareShareTrace(trace); }
     catch (error) { showError(error.message); return; }
     var text = Trace.serializeTrace(shareTrace);
-    var payloadLeaks = remainingRedactions([text]);
+    var payloadLeaks = remainingRedactions(traceTextValues(Trace.parseTrace(text)));
     if (payloadLeaks.length) {
       var warning = document.getElementById('redaction-warning');
       warning.hidden = false;
@@ -309,6 +349,7 @@
   });
   review.addEventListener('focusin', function (event) {
     if (event.target.matches('.review-redactable')) focusedEditable = event.target;
+    else if (event.target.id !== 'redact-button') focusedEditable = null;
   });
   document.getElementById('message-editor').addEventListener('click', function (event) {
     if (!event.target.matches('[data-delete]')) return;
