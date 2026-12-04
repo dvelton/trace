@@ -915,8 +915,8 @@
     var inlineLength = 0;
     function escapeText(text) { return text.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
     function containerInfo(line) {
-      var match = line.match(/^((?: {0,3}> ?)*)(.*)$/);
-      return { prefix: match[1], quoteDepth: (match[1].match(/>/g) || []).length, content: match[2] };
+      var prefix = line.match(/^(?: {0,3}> ?)*/)[0];
+      return { prefix: prefix, quoteDepth: (prefix.match(/>/g) || []).length, content: line.slice(prefix.length) };
     }
     function markdownFence(line) {
       var info = containerInfo(line);

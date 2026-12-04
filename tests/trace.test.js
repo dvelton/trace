@@ -425,6 +425,13 @@ test('Markdown export does not let unmatched code delimiters suppress escaping',
   assert.doesNotMatch(markdown, /Later <script>|Separate <em>|\n<em>heading prose|Paragraph <em>/);
 });
 
+test('Markdown export handles Unicode line and paragraph separators', () => {
+  const trace = Trace.parseTrace(base);
+  trace.finalOutput = 'one\u2028two\u2029three <em>x</em>';
+  const markdown = Trace.markdownExport(trace);
+  assert.match(markdown, /one\u2028two\u2029three &lt;em>x&lt;\/em>/);
+});
+
 test('standalone HTML wraps prose blocks in paragraph elements', () => {
   const html = Trace.standaloneHtml(Trace.parseTrace(base));
   assert.match(html, /<article class="text"><p>First paragraph\.<\/p><p>Second paragraph\.<\/p><\/article>/);
