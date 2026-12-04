@@ -242,12 +242,12 @@ button { cursor: pointer; }
   .trace-viewer[data-view="timeline"] .trace-piece.trace-shaped .trace-piece-body,
   .trace-message.active .trace-message-snippets a {
     forced-color-adjust: none;
-    border-left-color: HighlightText;
-    background: Highlight;
-    color: HighlightText;
+    border-left-color: Highlight;
+    background: Canvas;
+    color: CanvasText;
   }
   .trace-viewer[data-view="timeline"] .trace-piece.trace-shaped .trace-piece-body blockquote {
-    border-left-color: currentColor;
+    border-left-color: Highlight;
     color: inherit;
   }
 }

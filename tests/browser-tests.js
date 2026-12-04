@@ -247,6 +247,26 @@ END TRACE`;
     instance.destroy(); fixture.innerHTML = '';
   });
 
+  await test('forced colors keeps selected prose and quotations readable', async function () {
+    if (!matchMedia('(forced-colors: active)').matches) return;
+    var instance = Trace.mount(fixture, Trace.parseTrace(traceText({
+      output: 'Ordinary selected text.\n\n> Selected quotation.\n\nSecond sentence.',
+      unit1: 'Ordinary selected text.\n\n> Selected quotation.'
+    })));
+    fixture.querySelector('[data-view="timeline"]').click();
+    await new Promise(function (resolve) { setTimeout(resolve, 200); });
+    var shaped = Array.from(fixture.querySelectorAll('.trace-piece.trace-shaped'));
+    var prose = shaped.filter(function (piece) { return piece.querySelector('p'); })[0];
+    var quotation = shaped.filter(function (piece) { return piece.querySelector('blockquote'); })[0];
+    assert(prose && quotation, 'Forced-colors fixture did not shape both prose and quotation blocks.');
+    [prose, quotation].forEach(function (piece) {
+      var bodyStyle = getComputedStyle(piece.querySelector('.trace-piece-body'));
+      var textStyle = getComputedStyle(piece.querySelector('p, blockquote'));
+      assert(contrastRatio(bodyStyle.backgroundColor, textStyle.color) >= 4.5, 'Forced-colors selected passage text is below 4.5:1 contrast.');
+    });
+    instance.destroy(); fixture.innerHTML = '';
+  });
+
   await test('Timeline pairs conversation with the finished piece or mobile snippets', async function () {
     var originalScrollBehavior = document.documentElement.style.scrollBehavior;
     var instance;
@@ -282,7 +302,7 @@ END TRACE`;
         await new Promise(function (resolve) { setTimeout(resolve, 200); });
         var shapedStyle = getComputedStyle(shapedPiece.querySelector('.trace-piece-body'));
         assert(shapedStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' && shapedStyle.backgroundColor !== 'transparent', 'Timeline shaped passage does not keep a visible background.');
-        assert(contrastRatio(shapedStyle.backgroundColor, getComputedStyle(document.body).backgroundColor) >= 1.4, 'Timeline shaped passage fill is too faint against the page.');
+        if (!matchMedia('(forced-colors: active)').matches) assert(contrastRatio(shapedStyle.backgroundColor, getComputedStyle(document.body).backgroundColor) >= 1.4, 'Timeline shaped passage fill is too faint against the page.');
         var shapedBodyRect = shapedPiece.querySelector('.trace-piece-body').getBoundingClientRect();
         var readerRect = fixture.querySelector('.trace-reader-grid').getBoundingClientRect();
         var edgeWidth = parseFloat(shapedStyle.borderLeftWidth);
@@ -291,6 +311,7 @@ END TRACE`;
         if (matchMedia('(forced-colors: active)').matches) {
           assert(shapedStyle.forcedColorAdjust === 'none', 'Forced-colors mode is allowed to erase the active passage treatment.');
           assert(contrastRatio(shapedStyle.backgroundColor, shapedStyle.color) >= 4.5, 'Forced-colors active passage does not preserve readable contrast.');
+          assert(contrastRatio(shapedStyle.backgroundColor, shapedStyle.borderLeftColor) >= 3, 'Forced-colors active passage marker is not distinct from its background.');
           var quoteStyle = getComputedStyle(shapedPiece.querySelector('blockquote'));
           assert(quoteStyle.color === shapedStyle.color, 'Forced-colors shaped blockquote does not inherit the selected passage text color.');
           assert(contrastRatio(shapedStyle.backgroundColor, quoteStyle.color) >= 4.5, 'Forced-colors shaped blockquote text does not preserve readable contrast.');
@@ -314,9 +335,13 @@ END TRACE`;
         var snippets = fixture.querySelector('.trace-message.active .trace-message-snippets');
         assert(snippets && getComputedStyle(snippets).display !== 'none' && snippets.textContent.indexOf('"Second sentence."') >= 0, 'Mobile Timeline does not show the shaped passage snippet.');
         var snippetStyle = getComputedStyle(snippets.querySelector('a'));
-        assert(contrastRatio(snippetStyle.backgroundColor, getComputedStyle(document.body).backgroundColor) >= 1.4, 'Mobile shaped passage snippet fill is too faint against the page.');
+        if (!matchMedia('(forced-colors: active)').matches) assert(contrastRatio(snippetStyle.backgroundColor, getComputedStyle(document.body).backgroundColor) >= 1.4, 'Mobile shaped passage snippet fill is too faint against the page.');
         assert(snippetStyle.borderLeftWidth === '4px' && snippetStyle.borderLeftStyle === 'solid', 'Mobile shaped passage snippet does not have a strong edge.');
-        if (matchMedia('(forced-colors: active)').matches) assert(snippetStyle.forcedColorAdjust === 'none', 'Forced-colors mode erases the mobile active passage treatment.');
+        if (matchMedia('(forced-colors: active)').matches) {
+          assert(snippetStyle.forcedColorAdjust === 'none', 'Forced-colors mode erases the mobile active passage treatment.');
+          assert(contrastRatio(snippetStyle.backgroundColor, snippetStyle.color) >= 4.5, 'Forced-colors mobile snippet text is below 4.5:1 contrast.');
+          assert(contrastRatio(snippetStyle.backgroundColor, snippetStyle.borderLeftColor) >= 3, 'Forced-colors mobile snippet marker is not distinct from its background.');
+        }
       }
       fixture.querySelector('[data-view="annotated"]').click();
       var annotatedStyle = getComputedStyle(shapedPiece.querySelector('.trace-piece-body'));
