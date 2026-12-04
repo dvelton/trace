@@ -388,13 +388,20 @@ test('restores Markdown links containing replacement tokens literally', () => {
 });
 
 test('Markdown export escapes prose HTML while preserving supported Markdown', () => {
-  const trace = Trace.parseTrace(base
-    .replace('First paragraph.', '## Heading\n\nUse **bold** and [a link](https://example.com/).\n\n<script>alert(1)</script>')
-    .replace('Write this.', '<script>alert(1)</script> **bold**'));
+  const trace = Trace.parseTrace(base);
+  trace.finalOutput = '## Heading\n\nUse **bold** and [a link](https://example.com/).\n\nInline: `a < b && ready`.\n\n```js\nif (a < b && ready) run();\n```\n\n> ~~~js\n> if (a < b && ready) run();\n> ~~~\n\n```code``` <em>outside code</em>\n\n\\`not code <em>here</em>\\`\n\n`not code\n<em>across paragraphs</em>\n\nstill prose`\n\n<script>alert(1)</script>';
+  trace.sessionMessages[0].message = '<script>alert(1)</script> **bold**';
   const markdown = Trace.markdownExport(trace);
   assert.match(markdown, /^## Heading\n\nUse \*\*bold\*\* and \[a link\]\(https:\/\/example\.com\/\)\./);
   assert.match(markdown, /&lt;script>alert\(1\)&lt;\/script>/);
   assert.doesNotMatch(markdown, /^<script>|\n<script>/m);
+  assert.match(markdown, /`a < b && ready`/);
+  assert.match(markdown, /```js\nif \(a < b && ready\) run\(\);\n```/);
+  assert.match(markdown, /> ~~~js\n> if \(a < b && ready\) run\(\);\n> ~~~/);
+  assert.match(markdown, /```code``` &lt;em>outside code&lt;\/em>/);
+  assert.match(markdown, /\\`not code &lt;em>here&lt;\/em>\\`/);
+  assert.match(markdown, /`not code\n&lt;em>across paragraphs&lt;\/em>/);
+  assert.doesNotMatch(markdown, /`a &lt; b &amp;&amp; ready`|if \(a &lt; b &amp;&amp; ready\)/);
   assert.match(markdown, /    <script>alert\(1\)<\/script> \*\*bold\*\*/);
 });
 

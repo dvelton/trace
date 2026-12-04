@@ -910,7 +910,54 @@
   }
 
   function escapeMarkdownHtml(value) {
-    return String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    var lines = String(value || '').split('\n');
+    var fence = null;
+    var inlineLength = 0;
+    function escapeText(text) { return text.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+    function markdownFence(line) {
+      var match = line.match(/^((?: {0,3}> ?)* {0,3})(`{3,}|~{3,})(.*)$/);
+      if (!match || (match[2].charAt(0) === '`' && match[3].indexOf('`') >= 0)) return null;
+      return { character: match[2].charAt(0), length: match[2].length, suffix: match[3] };
+    }
+    function escapedBacktick(line, position) {
+      var slashes = 0;
+      for (var index = position - 1; index >= 0 && line.charAt(index) === '\\'; index--) slashes++;
+      return slashes % 2 === 1;
+    }
+    function hasInlineClose(lineIndex, position, length) {
+      for (var index = lineIndex; index < lines.length; index++) {
+        if (index > lineIndex && (!lines[index].trim() || markdownFence(lines[index]))) return false;
+        var ticks = /`+/g;
+        ticks.lastIndex = index === lineIndex ? position : 0;
+        var candidate;
+        while ((candidate = ticks.exec(lines[index]))) {
+          if (candidate[0].length === length) return true;
+        }
+      }
+      return false;
+    }
+    return lines.map(function (line, lineIndex) {
+      var fenceMatch = markdownFence(line);
+      if (!inlineLength && fenceMatch) {
+        if (!fence) fence = { character: fenceMatch.character, length: fenceMatch.length };
+        else if (fence.character === fenceMatch.character && fenceMatch.length >= fence.length && !fenceMatch.suffix.trim()) fence = null;
+        return line;
+      }
+      if (fence) return line;
+      var result = '';
+      var cursor = 0;
+      var match;
+      var ticks = /`+/g;
+      while ((match = ticks.exec(line))) {
+        result += inlineLength ? line.slice(cursor, match.index) : escapeText(line.slice(cursor, match.index));
+        result += match[0];
+        if (!inlineLength && !escapedBacktick(line, match.index) && hasInlineClose(lineIndex, match.index + match[0].length, match[0].length)) inlineLength = match[0].length;
+        else if (match[0].length === inlineLength) inlineLength = 0;
+        cursor = match.index + match[0].length;
+      }
+      result += inlineLength ? line.slice(cursor) : escapeText(line.slice(cursor));
+      return result;
+    }).join('\n');
   }
 
   function markdownExport(trace) {

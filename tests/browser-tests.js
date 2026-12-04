@@ -395,6 +395,86 @@ END TRACE`;
     assert(!shared.warnings.length, 'Blank message removal left a dangling round warning.');
   });
 
+  await test('refilling an emptied message restores its identity and rounds', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    var single = `TRACE
+Refill message
+2026
+Tool
+
+FINAL OUTPUT:
+First sentence.
+
+SESSION RECORD:
+[1]
+MESSAGE: Original message.
+ROLE: prompt
+
+UNIT RECORD:
+[UNIT 1]
+TEXT: First sentence.
+TYPE: prompted
+ROUNDS: 1
+END TRACE`;
+    doc.getElementById('trace-input').value = single;
+    doc.getElementById('review-button').click();
+    var message = doc.querySelector('.review-message textarea');
+    message.value = '';
+    message.dispatchEvent(new Event('input', { bubbles: true }));
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var firstShare = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    assert(firstShare.sessionMessages.length === 0 && firstShare.units[0].rounds.length === 0, 'The empty message was not filtered from the payload.');
+
+    message.value = 'Restored message.';
+    message.dispatchEvent(new Event('input', { bubbles: true }));
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var secondShare = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    var linked = win.Trace.messagesForUnit(secondShare, secondShare.units[0]);
+    assert(linked.length === 1 && linked[0].message === 'Restored message.', 'The refilled message identity or round was lost.');
+  });
+
+  await test('blank linked messages fall back to reviewed legacy prompts', async function () {
+    var win = await loadCreator();
+    var doc = win.document;
+    var legacyFallback = `TRACE
+Legacy fallback
+2026
+Tool
+
+FINAL OUTPUT:
+First sentence.
+
+SESSION RECORD:
+[12]
+MESSAGE: Remove me.
+ROLE: prompt
+
+UNIT RECORD:
+[UNIT 1]
+TEXT: First sentence.
+PROMPT: Keep the legacy prompt.
+TYPE: prompted
+ROUNDS: 12
+END TRACE`;
+    doc.getElementById('trace-input').value = legacyFallback;
+    doc.getElementById('review-button').click();
+    var message = doc.querySelector('.review-message textarea');
+    message.value = '';
+    message.dispatchEvent(new Event('input', { bubbles: true }));
+    doc.getElementById('generate-link').click();
+    await waitFor(function () { return doc.getElementById('share-result').classList.contains('open'); });
+    var payload = new URLSearchParams(new URL(doc.getElementById('share-url').value).hash.slice(1)).get('trace');
+    var shared = win.Trace.parseTrace(await win.Trace.decompressTrace(payload));
+    var linked = win.Trace.messagesForUnit(shared, shared.units[0]);
+    assert(linked.length === 1 && linked[0].message === 'Keep the legacy prompt.', 'The legacy prompt was not restored to the Timeline.');
+    assert(shared.sessionMessages.length === 1 && shared.units[0].rounds.length === 1, 'Legacy fallback left missing Timeline attribution.');
+  });
+
   await test('creator preview uses the same stable message IDs as the shared payload', async function () {
     var win = await loadCreator();
     var doc = win.document;

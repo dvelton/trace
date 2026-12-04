@@ -122,13 +122,12 @@
       var original = byUid[item.dataset.uid];
       if (!original) return;
       var message = item.querySelector('textarea').value;
-      if (!message.trim()) return;
       messages.push({ id: original.id, uid: original.uid, message: message, role: item.querySelector('select').value });
     });
     trace.sessionMessages = messages;
     var messagesById = {};
     messages.forEach(function (message) {
-      if (messagesById[message.id] == null) messagesById[message.id] = message;
+      if (messagesById[message.id] == null || (!messagesById[message.id].message.trim() && message.message.trim())) messagesById[message.id] = message;
     });
     var unitsByUid = {};
     trace.units.forEach(function (unit) { unitsByUid[unit.uid] = unit; });
@@ -191,6 +190,7 @@
   function prepareShareTrace(value) {
     var messagesById = {};
     value.sessionMessages.forEach(function (message) {
+      if (!message.message.trim()) return;
       if (messagesById[message.id] == null) messagesById[message.id] = message;
     });
     var prepared = {
@@ -199,7 +199,7 @@
       tool: value.tool,
       finalOutput: value.finalOutput,
       humanAdditions: value.humanAdditions.slice(),
-      sessionMessages: value.sessionMessages.map(function (message) {
+      sessionMessages: value.sessionMessages.filter(function (message) { return message.message.trim(); }).map(function (message) {
         return { id: message.id, uid: message.uid, message: message.message, role: message.role };
       }),
       units: value.units.map(function (unit) {
@@ -216,6 +216,11 @@
       })
     };
     var legacyUid = 1;
+    var survivingUids = {};
+    prepared.sessionMessages.forEach(function (message) { survivingUids[message.uid] = true; });
+    prepared.units.forEach(function (unit) {
+      unit.roundUids = unit.roundUids.filter(function (uid) { return survivingUids[uid]; });
+    });
     prepared.units.forEach(function (unit) {
       if (unit.roundUids.length) return;
       [['prompt', unit.prompt], ['reaction', unit.reaction]].forEach(function (entry) {
