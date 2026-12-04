@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const Trace = require('../assets/trace.js');
 
 const base = `---
@@ -154,6 +156,28 @@ test('serialization uses ROUNDS and omits copied legacy text when rounds exist',
   const serialized = Trace.serializeTrace(trace);
   assert.match(serialized, /ROUNDS: 1, 2/);
   assert.doesNotMatch(serialized, /legacy copy/);
+});
+
+test('reader summary does not repeat the tool name', () => {
+  const trace = Trace.parseTrace(base);
+  assert.equal(Trace.summary(trace), '2 prompts · 1 pushback · 1 paragraph by hand');
+  assert.doesNotMatch(Trace.summary(trace), /Claude/);
+});
+
+test('reader labels use a quoted opening snippet instead of paragraph numbers', () => {
+  const trace = Trace.parseTrace(base);
+  assert.equal(Trace.unitSnippet(trace.units[0]), '"First paragraph."');
+  const long = { text: 'This is a deliberately long paragraph opening that continues well beyond the label limit and should be shortened.' };
+  assert.match(Trace.unitSnippet(long), /^"This is a deliberately long paragraph opening/);
+  assert.match(Trace.unitSnippet(long), /\.\.\."$/);
+});
+
+test('public pages declare a project-relative favicon', () => {
+  const root = path.join(__dirname, '..');
+  const pages = ['index.html', 'create/index.html', 'read/index.html', 'format/index.html', 'examples/index.html',
+    'examples/the-apology.html', 'examples/the-goodbye.html', 'examples/the-pitch.html', 'examples/the-post.html',
+    'examples/the-recommendation.html', 'examples/the-update.html'];
+  pages.forEach(file => assert.match(fs.readFileSync(path.join(root, file), 'utf8'), /<link rel="icon" href="(?:\.\.\/)?favicon\.ico">/, file));
 });
 
 test('section separators do not leak or multiply across round trips', () => {
@@ -405,6 +429,14 @@ test('Markdown export escapes prose HTML while preserving supported Markdown', (
   assert.match(markdown, /    <script>alert\(1\)<\/script> \*\*bold\*\*/);
 });
 
+test('Markdown export escapes HTML-like code in disclosure labels', () => {
+  const trace = Trace.parseTrace(base);
+  trace.units[0].text = 'Use `<em>word</em>` here.';
+  const markdown = Trace.markdownExport(trace);
+  assert.match(markdown, /<summary>Prompts for &quot;Use `&lt;em&gt;word&lt;\/em&gt;` here\.&quot;<\/summary>/);
+  assert.doesNotMatch(markdown, /<summary>[^\n]*<em>/);
+});
+
 test('Markdown export preserves blockquote syntax', () => {
   const trace = Trace.parseTrace(base.replace('First paragraph.', '> A quotation'));
   assert.match(Trace.markdownExport(trace), /^> A quotation/);
@@ -435,4 +467,6 @@ test('Markdown export handles Unicode line and paragraph separators', () => {
 test('standalone HTML wraps prose blocks in paragraph elements', () => {
   const html = Trace.standaloneHtml(Trace.parseTrace(base));
   assert.match(html, /<article class="text"><p>First paragraph\.<\/p><p>Second paragraph\.<\/p><\/article>/);
+  assert.match(html, /\.trace-thread-actions\{display:none\}/);
+  assert.match(html, /Claude · 2 prompts · 1 pushback · 1 paragraph by hand/);
 });

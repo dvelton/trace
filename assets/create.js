@@ -31,6 +31,28 @@
     generateButton.disabled = !enabled;
   }
 
+  function normalizedText(value) {
+    return String(value || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function growFinalOutput() {
+    var area = document.getElementById('edit-final-output');
+    area.style.height = 'auto';
+    area.style.height = Math.max(260, area.scrollHeight + 2) + 'px';
+  }
+
+  function updateHumanMatchNotes() {
+    var paragraphs = Trace.markdownBlocks(document.getElementById('edit-final-output').value).filter(function (block) { return block.kind === 'p'; }).map(function (block) { return normalizedText(block.raw); }).filter(Boolean);
+    document.querySelectorAll('[data-human-index]').forEach(function (item) {
+      var addition = normalizedText(item.querySelector('textarea').value);
+      item.querySelector('.review-match-note').hidden = !addition || paragraphs.indexOf(addition) < 0;
+    });
+  }
+
+  function brokenLinkHtml(gist) {
+    return gist ? '<p>This Gist could not be loaded as a Trace. Check that it is public and contains a .trace or .txt file.</p><p><a href="../create/">Create a Trace</a> · <a href="../examples/">Examples</a></p>' : '<p>This link looks incomplete. It may have been cut off when it was shared.</p><p><a href="../create/">Create a Trace</a> · <a href="../examples/">Examples</a></p>';
+  }
+
   async function copyPrompt() {
     var response = await fetch('../assets/closing-prompt.txt');
     await Trace.copyText(await response.text());
@@ -57,6 +79,7 @@
       review.classList.add('open');
       share.classList.remove('open');
       setGenerateEnabled(true);
+      growFinalOutput();
       review.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     } catch (reason) {
       trace = null;
@@ -80,7 +103,7 @@
     document.getElementById('redaction-warning').hidden = true;
     var humanList = document.getElementById('human-editor');
     humanList.innerHTML = trace.humanAdditions.length ? trace.humanAdditions.map(function (addition, index) {
-      return '<div class="review-item" data-human-index="' + index + '"><label>Human addition ' + (index + 1) + '<textarea class="review-redactable">' + Trace.escapeHtml(addition) + '</textarea></label></div>';
+      return '<div class="review-item" data-human-index="' + index + '"><label>Human addition ' + (index + 1) + '<textarea class="review-redactable">' + Trace.escapeHtml(addition) + '</textarea></label><p class="review-match-note" hidden>This also appears as a paragraph in the final output.</p></div>';
     }).join('') : '<p class="creator-intro">No human additions were recorded.</p>';
     var list = document.getElementById('message-editor');
     list.innerHTML = trace.sessionMessages.map(function (message) {
@@ -92,6 +115,7 @@
       if (unit.reaction != null) legacy += '<label>Legacy reaction<textarea class="review-redactable" data-unit-reaction>' + Trace.escapeHtml(unit.reaction) + '</textarea></label>';
       return '<div class="review-item" data-unit-uid="' + Trace.escapeAttr(unit.uid) + '"><div class="review-item-grid"><label>Paragraph ' + Trace.escapeHtml(unit.id) + '<textarea class="review-redactable" data-unit-text>' + Trace.escapeHtml(unit.text) + '</textarea></label><div><label>Type<select data-unit-type><option value="prompted"' + (unit.type === 'prompted' ? ' selected' : '') + '>AI-assisted</option><option value="hybrid"' + (unit.type === 'hybrid' ? ' selected' : '') + '>Hybrid</option><option value="human"' + (unit.type === 'human' ? ' selected' : '') + '>Written by author</option></select></label><label>Rounds<input data-unit-rounds value="' + Trace.escapeAttr(unit.rounds.join(', ')) + '"></label></div></div>' + legacy + '</div>';
     }).join('');
+    updateHumanMatchNotes();
   }
 
   function parseReviewedRounds(value, unitId) {
@@ -181,6 +205,8 @@
     document.querySelectorAll('.review-redactable').forEach(function (field) {
       field.value = field.value.split(selected).join('[redacted]');
     });
+    growFinalOutput();
+    updateHumanMatchNotes();
     focusedEditable.focus();
     invalidateShare();
     updateRedactionWarning();
@@ -335,7 +361,7 @@
       document.title = 'Trace: ' + parsed.title;
     } catch (reason) {
       legacyError.hidden = false;
-      legacyError.textContent = 'This Trace link is incomplete or corrupt.' + (reason.message ? ' ' + reason.message : '');
+      legacyError.innerHTML = brokenLinkHtml(params.has('gist'));
       document.getElementById('legacy-app').innerHTML = '';
     }
     return true;
@@ -364,7 +390,11 @@
     invalidateShare();
     updateRedactionWarning();
   });
-  review.addEventListener('input', function () { invalidateShare(); updateRedactionWarning(); });
+  review.addEventListener('input', function (event) {
+    if (event.target.id === 'edit-final-output') growFinalOutput();
+    if (event.target.id === 'edit-final-output' || event.target.closest('#human-editor')) updateHumanMatchNotes();
+    invalidateShare(); updateRedactionWarning();
+  });
   review.addEventListener('change', function () { invalidateShare(); updateRedactionWarning(); });
   input.addEventListener('input', function () {
     if (!trace && !review.classList.contains('open')) return;
@@ -373,6 +403,7 @@
     review.classList.remove('open');
     setGenerateEnabled(false);
   });
+  window.addEventListener('resize', function () { if (review.classList.contains('open')) growFinalOutput(); });
   window.addEventListener('hashchange', loadLegacyViewer);
   loadLegacyViewer();
 })();

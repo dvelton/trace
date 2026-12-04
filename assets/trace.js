@@ -549,27 +549,48 @@
     var pushbacks = trace.sessionMessages.filter(function (message) { return message.role === 'reaction'; }).length;
     var hand = trace.units.filter(function (unit) { return unit.type === 'human'; }).length;
     var parts = [];
-    if (trace.tool) parts.push(trace.tool);
     parts.push(promptCount + ' ' + (promptCount === 1 ? 'prompt' : 'prompts'));
     parts.push(pushbacks + ' ' + (pushbacks === 1 ? 'pushback' : 'pushbacks'));
     parts.push(hand + ' ' + (hand === 1 ? 'paragraph' : 'paragraphs') + ' by hand');
     return parts.join(' · ');
   }
 
+  function portableSummary(trace) {
+    return [trace.tool, summary(trace)].filter(Boolean).join(' · ');
+  }
+
+  function unitSnippet(unit, limit) {
+    var text = String(unit && unit.text || '').replace(/\s+/g, ' ').trim();
+    var max = limit || 58;
+    if (text.length > max) {
+      var cut = text.slice(0, max + 1);
+      var space = cut.lastIndexOf(' ');
+      text = (space > Math.floor(max * .6) ? cut.slice(0, space) : cut.slice(0, max)).replace(/[.,;:!?-]+$/, '') + '...';
+    }
+    return '"' + text + '"';
+  }
+
+  function threadActions(unit, messages) {
+    var timeline = messages && messages.filter(function (message) { return !message.legacy; })[0];
+    var actions = [];
+    if (timeline) actions.push('<a href="#" data-go-message="' + escapeAttr(timeline.uid) + '">View in timeline</a>');
+    actions.push('<button type="button" data-copy-unit="' + escapeAttr(unit.uid) + '">Copy link</button>');
+    return '<div class="trace-thread-actions">' + actions.join('<span aria-hidden="true">·</span>') + '</div>';
+  }
+
   function threadHtml(trace, unit) {
-    if (unit.type === 'human') return '<div class="trace-thread trace-thread-human"><div class="trace-thread-type">Written by author</div><p>This paragraph was written directly by the author.</p><button class="trace-copy-link" data-copy-unit="' + escapeAttr(unit.uid) + '">Copy paragraph link</button></div>';
+    if (unit.type === 'human') return '<div class="trace-thread trace-thread-human"><div class="trace-thread-type">Written by author</div><p>This paragraph was written directly by the author.</p>' + threadActions(unit, []) + '</div>';
     var messages = messagesForUnit(trace, unit);
-    var html = '<div class="trace-thread"><div class="trace-thread-type">AI-assisted</div><ol class="trace-rounds">';
-    messages.forEach(function (message, index) {
+    var html = '<div class="trace-thread"><ol class="trace-rounds">';
+    messages.forEach(function (message) {
       var label = ROLE_LABELS[message.role] || 'Ask';
       var content = message.role === 'reaction' ? spotlightPushback(message.message) : escapeHtml(message.message).replace(/\n/g, '<br>');
       html += '<li class="trace-round trace-round-' + escapeAttr(message.role) + '">';
       html += '<div class="trace-round-head"><span class="trace-round-number">' + escapeHtml(message.id) + '</span><span>' + label + '</span></div>';
       html += '<div class="trace-round-text">' + content + '</div>';
-      if (!message.legacy) html += '<a class="trace-thread-link" href="#" data-go-message="' + escapeAttr(message.uid) + '">See in timeline</a>';
       html += '</li>';
     });
-    html += '</ol><button class="trace-copy-link" data-copy-unit="' + escapeAttr(unit.uid) + '">Copy paragraph link</button></div>';
+    html += '</ol>' + threadActions(unit, messages) + '</div>';
     return html;
   }
 
@@ -620,14 +641,15 @@
     return assignments.map(function (assignment, index) {
       var units = assignment.units;
       var refs = units.map(function (unit) { return unit.uid; }).join(' ');
+      var primary = units.slice().sort(function (a, b) { return messagesForUnit(trace, b).length - messagesForUnit(trace, a).length; })[0];
       var type = units.length && units.every(function (unit) { return unit.type === 'human'; }) ? 'human' : 'assisted';
       var controls = units.length ? '<div class="trace-disclosures">' + units.map(function (unit) {
-        return '<button class="trace-disclosure" type="button" data-unit-control="' + escapeAttr(unit.uid) + '" aria-expanded="false" aria-label="Show steering for paragraph ' + escapeAttr(unit.id) + '">' + renderMarker(unit) + '</button>';
+        return '<button class="trace-disclosure" type="button" data-unit-control="' + escapeAttr(unit.uid) + '" aria-expanded="false" aria-label="Show steering for ' + escapeAttr(unitSnippet(unit)) + '">' + renderMarker(unit) + '</button>';
       }).join('') + '</div>' : '';
       var threads = units.filter(function (unit) { return lastByUnit[unit.uid] === index; }).map(function (unit) {
-        return '<div class="trace-inline-thread" id="inline-' + escapeAttr(unit.uid) + '" aria-hidden="true">' + threadHtml(trace, unit) + '</div>';
+        return '<span data-thread-home="' + escapeAttr(unit.uid) + '" hidden></span><div class="trace-inline-thread" id="inline-' + escapeAttr(unit.uid) + '" aria-hidden="true">' + threadHtml(trace, unit) + '</div>';
       }).join('');
-      return '<div class="trace-piece trace-piece-' + type + '" id="piece-' + index + '"' + (refs ? ' data-unit-refs="' + escapeAttr(refs) + '"' : '') + '>' +
+      return '<div class="trace-piece trace-piece-' + type + '" id="piece-' + index + '"' + (refs ? ' data-unit-refs="' + escapeAttr(refs) + '" data-primary-unit="' + escapeAttr(primary.uid) + '"' : '') + '>' +
         controls + '<div class="trace-piece-body">' + assignment.block.html + '</div></div>' + threads;
     }).join('');
   }
@@ -640,14 +662,15 @@
         return '<li class="trace-message trace-message-' + escapeAttr(message.role) + '" id="timeline-' + escapeAttr(message.uid) + '" data-message="' + escapeAttr(message.uid) + '" data-role="' + escapeAttr(message.role) + '">' +
           '<div class="trace-round-head"><span class="trace-round-number">' + escapeHtml(message.id) + '</span><span>' + (ROLE_LABELS[message.role] || 'Ask') + '</span></div>' +
           '<div class="trace-round-text">' + (message.role === 'reaction' ? spotlightPushback(message.message) : escapeHtml(message.message).replace(/\n/g, '<br>')) + '</div>' +
-          (shaped.length ? '<div class="trace-shaped-links">Shaped: ' + shaped.map(function (unit) { return '<a href="#" data-go-unit="' + escapeAttr(unit.uid) + '">paragraph ' + escapeHtml(unit.id) + '</a>'; }).join(', ') + '</div>' : '<div class="trace-shaped-links">No paragraph link recorded</div>') +
+          (shaped.length ? '<div class="trace-shaped-links">Shaped: ' + shaped.map(function (unit) { return '<a href="#" data-go-unit="' + escapeAttr(unit.uid) + '">' + escapeHtml(unitSnippet(unit)) + '</a>'; }).join(', ') + '</div>' : '<div class="trace-shaped-links">No paragraph link recorded</div>') +
+          (shaped.length ? '<div class="trace-message-snippets"><div class="trace-message-snippets-label">In the finished piece</div>' + shaped.map(function (unit) { return '<a href="#" data-go-unit="' + escapeAttr(unit.uid) + '">' + escapeHtml(unitSnippet(unit, 90)) + '</a>'; }).join('') + '</div>' : '') +
           '<button class="trace-copy-link" data-copy-message="' + escapeAttr(message.uid) + '">Copy message link</button>' +
           '</li>';
       }).join('') + '</ol></section>';
   }
 
   function exportFooterHtml() {
-    return '<footer class="trace-export" aria-label="Trace exports"><p class="trace-verbatim">Prompts are verbatim.</p><button data-export="clean">Copy clean text</button><button data-export="trace">Download .trace</button><button data-export="markdown">Copy as Markdown</button><button data-export="html">Download standalone HTML</button><button data-export="png">Share card PNG</button><button data-export="link">Copy link</button><span class="trace-export-status" aria-live="polite"></span></footer>';
+    return '<footer class="trace-export" aria-label="Trace exports"><p class="trace-verbatim">Prompts are verbatim.</p><div class="trace-export-actions"><button class="trace-export-primary" data-export="link">Copy link</button><details class="trace-export-more"><summary>More options</summary><div><button data-export="clean">Copy clean text</button><button data-export="trace">Download .trace</button><button data-export="markdown">Copy as Markdown</button><button data-export="html">Download standalone HTML</button><button data-export="png">Share card PNG</button></div></details><span class="trace-export-status" aria-live="polite"></span></div></footer>';
   }
 
   function mount(container, trace, options) {
@@ -663,12 +686,12 @@
       '<div class="trace-summary">' + escapeHtml(summary(trace)) + '</div>' +
       '<div class="trace-composition" aria-label="Composition: ' + assisted + ' AI-assisted and ' + human + ' written by author"><span style="width:' + (assisted / total * 100) + '%"></span><i style="width:' + (human / total * 100) + '%"></i></div></header>' +
       '<div class="trace-toolbar"><div class="trace-segments" role="tablist" aria-label="Reader view"><button role="tab" data-view="clean" aria-selected="false">Clean</button><button role="tab" data-view="annotated" aria-selected="true">Annotated</button><button role="tab" data-view="timeline" aria-selected="false">Timeline</button></div><button class="trace-show-all" aria-pressed="false">Show all</button></div>' +
-      timelineHtml(trace) +
-      '<div class="trace-reader-grid"><div class="trace-document">' + traceDocumentHtml(trace, assignments) + '</div><aside class="trace-margin" aria-live="polite"></aside></div>' +
+      '<div class="trace-content-layout">' + timelineHtml(trace) +
+      '<div class="trace-reader-grid"><div class="trace-document">' + traceDocumentHtml(trace, assignments) + '</div><aside class="trace-margin" aria-live="polite"></aside></div></div>' +
       exportFooterHtml() + '</article>';
 
     var viewer = container.querySelector('.trace-viewer');
-    var state = { view: 'annotated', open: null, all: false, step: 0, filtered: false };
+    var state = { view: 'annotated', open: null, anchor: null, all: false, step: 0, filtered: false };
     var compactQuery = window.matchMedia('(max-width: 1023px)');
 
     function unitByUid(uid) { return trace.units.filter(function (unit) { return unit.uid === uid; })[0]; }
@@ -691,23 +714,35 @@
       viewer.querySelectorAll('.trace-disclosure').forEach(function (control) { control.setAttribute('aria-expanded', 'false'); });
       viewer.querySelectorAll('.trace-piece').forEach(function (piece) { piece.classList.remove('unit-open'); });
       viewer.querySelectorAll('.trace-inline-thread').forEach(function (thread) { thread.classList.remove('open'); thread.setAttribute('aria-hidden', 'true'); });
+      viewer.querySelectorAll('[data-thread-home]').forEach(function (home) {
+        var thread = viewer.querySelector('#inline-' + cssEscape(home.dataset.threadHome));
+        if (thread) home.insertAdjacentElement('afterend', thread);
+      });
       viewer.querySelector('.trace-margin').innerHTML = '';
+      viewer.querySelector('.trace-margin').style.paddingTop = '0px';
       state.open = null;
+      state.anchor = null;
     }
 
-    function openUnit(uid, scroll, forceInline) {
+    function openUnit(uid, scroll, forceInline, anchorPiece) {
       var unit = unitByUid(uid);
-      var control = viewer.querySelector('[data-unit-control="' + cssEscape(uid) + '"]');
-      var piece = control ? control.closest('.trace-piece') : null;
+      var piece = anchorPiece && anchorPiece.matches('[data-unit-refs~="' + cssEscape(uid) + '"]') ? anchorPiece : null;
+      var control = piece ? piece.querySelector('[data-unit-control="' + cssEscape(uid) + '"]') : viewer.querySelector('[data-unit-control="' + cssEscape(uid) + '"]');
+      if (!piece) piece = control ? control.closest('.trace-piece') : null;
       if (!unit || !piece || !control) return;
       if (!state.all) closeUnit();
       viewer.querySelectorAll('[data-unit-control="' + cssEscape(uid) + '"]').forEach(function (relatedControl) { relatedControl.setAttribute('aria-expanded', 'true'); });
       viewer.querySelectorAll('[data-unit-refs~="' + cssEscape(uid) + '"]').forEach(function (relatedPiece) { relatedPiece.classList.add('unit-open'); });
       state.open = uid;
+      state.anchor = piece.id;
       var inline = viewer.querySelector('#inline-' + cssEscape(uid));
       var useInline = forceInline || state.all || compactQuery.matches;
       if (useInline) {
+        if (compactQuery.matches && !state.all) piece.insertAdjacentElement('afterend', inline);
         inline.classList.add('open'); inline.setAttribute('aria-hidden', 'false');
+        if (compactQuery.matches && inline.getBoundingClientRect().top > window.innerHeight - 80) {
+          inline.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'nearest' });
+        }
       } else {
         var margin = viewer.querySelector('.trace-margin');
         margin.innerHTML = threadHtml(trace, unit);
@@ -716,9 +751,9 @@
       if (scroll) piece.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
     }
 
-    function toggleUnit(uid) {
-      if (state.open === uid && !state.all) closeUnit();
-      else openUnit(uid, false, false);
+    function toggleUnit(uid, piece) {
+      if (state.open === uid && state.anchor === (piece && piece.id) && !state.all) closeUnit();
+      else openUnit(uid, false, false, piece);
     }
 
     function showAll() {
@@ -740,14 +775,26 @@
       var message = messages[state.step];
       viewer.querySelectorAll('.trace-message').forEach(function (item) { item.classList.toggle('active', item.dataset.message === message.uid); });
       viewer.querySelectorAll('.trace-piece').forEach(function (piece) { piece.classList.remove('trace-shaped'); });
+      var shapedPieces = [];
       unitsForMessage(trace, message).forEach(function (unit) {
         viewer.querySelectorAll('[data-unit-refs~="' + cssEscape(unit.uid) + '"]').forEach(function (piece) { piece.classList.add('trace-shaped'); });
       });
+      shapedPieces = Array.prototype.slice.call(viewer.querySelectorAll('.trace-piece.trace-shaped'));
       var status = viewer.querySelector('#trace-step-status');
       if (status) status.textContent = 'Message ' + (state.step + 1) + ' of ' + messages.length;
       if (scroll) {
         var item = viewer.querySelector('[data-message="' + cssEscape(message.uid) + '"]');
-        if (item) item.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+        if (compactQuery.matches) {
+          if (item) item.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+        } else {
+          var timeline = viewer.querySelector('.trace-timeline');
+          var controls = viewer.querySelector('.trace-timeline-controls');
+          if (item && timeline) {
+            var top = timeline.scrollTop + item.getBoundingClientRect().top - timeline.getBoundingClientRect().top - (controls ? controls.offsetHeight : 0) - 12;
+            timeline.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? 'auto' : 'smooth' });
+          }
+          if (shapedPieces[0]) shapedPieces[0].scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+        }
       }
     }
 
@@ -756,7 +803,7 @@
       if (viewButton) return setView(viewButton.dataset.view);
       if (event.target.closest('.trace-show-all')) return showAll();
       var disclosure = event.target.closest('[data-unit-control]');
-      if (disclosure) return toggleUnit(disclosure.dataset.unitControl);
+      if (disclosure) return toggleUnit(disclosure.dataset.unitControl, disclosure.closest('.trace-piece'));
       var stepButton = event.target.closest('[data-step]');
       if (stepButton) return stepTo(state.step + Number(stepButton.dataset.step), true);
       var unitLink = event.target.closest('[data-go-unit]');
@@ -776,6 +823,12 @@
       if (copyMessage) return copyDeepLink('m', copyMessage.dataset.copyMessage, viewer, options.baseUrl);
       var exportButton = event.target.closest('[data-export]');
       if (exportButton) return handleExport(exportButton.dataset.export, trace, state, viewer, options.baseUrl);
+      var piece = event.target.closest('.trace-piece[data-primary-unit]');
+      if (piece && state.view === 'annotated' && !event.target.closest('a, button, input, textarea, select, summary, label')) {
+        var selection = window.getSelection && window.getSelection();
+        var selectingPiece = selection && String(selection).trim() && (piece.contains(selection.anchorNode) || piece.contains(selection.focusNode));
+        if (!selectingPiece) toggleUnit(piece.dataset.primaryUnit, piece);
+      }
     });
 
     var filter = viewer.querySelector('#trace-pushbacks-only');
@@ -797,7 +850,7 @@
     document.addEventListener('keydown', keyboard);
 
     function syncThreadPlacement() {
-      if (state.view === 'annotated' && state.open && !state.all) openUnit(state.open, false, compactQuery.matches);
+      if (state.view === 'annotated' && state.open && !state.all) openUnit(state.open, false, compactQuery.matches, viewer.querySelector('#' + cssEscape(state.anchor)));
     }
     if (compactQuery.addEventListener) compactQuery.addEventListener('change', syncThreadPlacement);
     else compactQuery.addListener(syncThreadPlacement);
@@ -883,7 +936,7 @@
   }
 
   function copyDeepLink(kind, value, viewer, baseUrl) {
-    copyText(deepUrl(kind, value, baseUrl)).then(function () { status(viewer, 'Paragraph link copied.'); });
+    copyText(deepUrl(kind, value, baseUrl)).then(function () { status(viewer, kind === 'm' ? 'Message link copied.' : 'Passage link copied.'); });
   }
 
   function status(viewer, message) {
@@ -996,7 +1049,7 @@
   function markdownExport(trace) {
     var result = escapeMarkdownHtml(trace.finalOutput) + '\n\n---\n\n## How this was shaped\n';
     trace.units.forEach(function (unit) {
-      result += '\n<details>\n<summary>' + (unit.type === 'human' ? 'Written by author' : 'Prompts for paragraph ' + unit.id) + '</summary>\n\n';
+      result += '\n<details>\n<summary>' + (unit.type === 'human' ? 'Written by author' : 'Prompts for ' + escapeHtml(unitSnippet(unit))) + '</summary>\n\n';
       if (unit.type === 'human') result += 'Written directly by the author.\n';
       else messagesForUnit(trace, unit).forEach(function (message) { result += '**' + (ROLE_LABELS[message.role] || 'Ask') + ' ' + message.id + ':**\n\n' + markdownLiteral(message.message) + '\n\n'; });
       result += '</details>\n';
@@ -1007,27 +1060,42 @@
   function standaloneHtml(trace) {
     var title = escapeHtml(trace.title || 'Trace');
     var disclosures = trace.units.map(function (unit) {
-      return '<details><summary>' + (unit.type === 'human' ? 'Written by author' : 'Prompts for paragraph ' + escapeHtml(unit.id)) + '</summary>' + threadHtml(trace, unit) + '</details>';
+      return '<details><summary>' + (unit.type === 'human' ? 'Written by author' : 'Prompts for ' + escapeHtml(unitSnippet(unit))) + '</summary>' + threadHtml(trace, unit) + '</details>';
     }).join('');
-    return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title><meta property="og:title" content="' + escapeAttr(trace.title || 'Trace') + '"><meta property="og:description" content="' + escapeAttr(summary(trace)) + '"><style>body{margin:0;background:#f5f0e8;color:#241f19;font:18px/1.7 Georgia,serif}.page{max-width:760px;margin:auto;padding:56px 24px}h1{font-weight:400}.meta,summary,.trace-thread{font-family:Arial,sans-serif}.meta{color:#665c50;font-size:14px}.text{white-space:pre-wrap;margin:44px 0}.text a{color:inherit}.trace-thread{background:#fffaf2;padding:18px;margin:12px 0;font-size:15px}.trace-rounds{list-style:none;padding:0}.trace-round{border-left:2px solid #d59a54;padding:0 0 18px 16px}.trace-round-head{font-weight:700}.trace-round-text{white-space:pre-wrap}details{margin:12px 0}button,.trace-copy-link,.trace-thread-link{display:none}</style></head><body><main class="page"><div>TRACE</div><h1>' + title + '</h1><div class="meta">' + escapeHtml(summary(trace)) + '</div><article class="text">' + markdownBlocks(trace.finalOutput).map(function (block) { return block.html; }).join('') + '</article><section><h2>How this was shaped</h2>' + disclosures + '</section></main></body></html>';
+    return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + title + '</title><meta property="og:title" content="' + escapeAttr(trace.title || 'Trace') + '"><meta property="og:description" content="' + escapeAttr(portableSummary(trace)) + '"><style>body{margin:0;background:#f5f0e8;color:#241f19;font:18px/1.7 Georgia,serif}.page{max-width:760px;margin:auto;padding:56px 24px}h1{font-weight:400}.meta,summary,.trace-thread{font-family:Arial,sans-serif}.meta{color:#665c50;font-size:14px}.text{white-space:pre-wrap;margin:44px 0}.text a{color:inherit}.trace-thread{background:#fffaf2;padding:18px;margin:12px 0;font-size:15px}.trace-rounds{list-style:none;padding:0}.trace-round{border-left:2px solid #d59a54;padding:0 0 18px 16px}.trace-round-head{font-weight:700}.trace-round-text{white-space:pre-wrap}details{margin:12px 0}button,.trace-copy-link,.trace-thread-link,.trace-thread-actions{display:none}</style></head><body><main class="page"><div>TRACE</div><h1>' + title + '</h1><div class="meta">' + escapeHtml(portableSummary(trace)) + '</div><article class="text">' + markdownBlocks(trace.finalOutput).map(function (block) { return block.html; }).join('') + '</article><section><h2>How this was shaped</h2>' + disclosures + '</section></main></body></html>';
   }
 
-  function shareCard(trace, state) {
+  function shareCard(trace) {
     var canvas = document.createElement('canvas'); canvas.width = 1200; canvas.height = 630;
     var context = canvas.getContext('2d');
     context.fillStyle = '#f5f0e8'; context.fillRect(0, 0, 1200, 630);
-    context.fillStyle = '#241f19'; context.font = '600 22px Arial'; context.fillText('TRACE', 80, 72);
-    context.font = '44px Georgia'; wrapCanvas(context, trace.title || 'Untitled Trace', 80, 145, 1040, 54, 2);
-    context.fillStyle = '#665c50'; context.font = '24px Arial'; context.fillText(summary(trace), 80, 250);
-    var unit = state.open ? trace.units.filter(function (item) { return item.uid === state.open; })[0] : null;
-    context.fillStyle = '#241f19'; context.font = '30px Georgia';
+    context.fillStyle = '#241f19'; context.font = '600 21px Arial'; context.fillText('TRACE', 72, 58);
+    context.fillStyle = '#665c50'; context.font = '18px Arial'; context.textAlign = 'right'; context.fillText('dvelton.github.io/trace', 1128, 58); context.textAlign = 'left';
+    context.fillStyle = '#241f19'; context.font = '40px Georgia';
+    var titleLines = wrapCanvas(context, trace.title || 'Untitled Trace', 72, 116, 1056, 48, 2);
+    var titleBottom = 116 + Math.max(0, titleLines - 1) * 48;
+    context.fillStyle = '#665c50'; context.font = '20px Arial'; context.fillText(portableSummary(trace), 72, titleBottom + 42);
+    var units = trace.units.filter(function (unit) { return unit.type !== 'human'; });
+    var unit = units.sort(function (a, b) { return messagesForUnit(trace, b).length - messagesForUnit(trace, a).length; })[0] || trace.units[0];
+    var panelTop = titleBottom + 72;
+    context.fillStyle = '#fffaf2'; context.fillRect(60, panelTop, 1080, 630 - panelTop - 48);
+    context.fillStyle = '#765f48'; context.font = '600 15px Arial'; context.fillText(unit && unit.type === 'human' ? 'WRITTEN BY AUTHOR' : 'MOST STEERED PASSAGE', 84, panelTop + 35);
+    context.fillStyle = '#241f19'; context.font = '27px Georgia';
     var body = unit ? unit.text : trace.finalOutput.split(/\n\n+/)[0];
-    wrapCanvas(context, body, 80, 330, 1040, 42, 5);
-    if (unit && unit.type !== 'human') {
-      context.fillStyle = '#8a5527'; context.font = '21px Arial';
-      var prompt = messagesForUnit(trace, unit)[0];
-      if (prompt) wrapCanvas(context, (ROLE_LABELS[prompt.role] || 'Ask') + ': ' + prompt.message, 80, 548, 1040, 28, 2);
-    }
+    wrapCanvas(context, body, 84, panelTop + 82, 1032, 36, 3);
+    var messages = unit ? messagesForUnit(trace, unit) : [];
+    var pushbacks = messages.filter(function (message) { return message.role === 'reaction'; }).slice(0, 2);
+    if (!pushbacks.length && messages[0]) pushbacks = [messages[0]];
+    var promptY = panelTop + 206;
+    pushbacks.forEach(function (message, index) {
+      var y = promptY + index * 72;
+      context.fillStyle = message.role === 'reaction' ? '#9a4f38' : '#765f48';
+      context.font = '600 16px Arial';
+      context.fillText((ROLE_LABELS[message.role] || 'Ask') + ' ' + message.id, 84, y);
+      context.font = '18px Arial';
+      drawCanvasTokens(context, pushbackCanvasTokens(message.message, message.role === 'reaction'), 178, y, 925, 25, 2);
+    });
+    context.fillStyle = '#665c50'; context.font = '17px Arial'; context.fillText('Read the finished piece and the prompts that shaped it.', 72, 604);
     return new Promise(function (resolve) { canvas.toBlob(resolve, 'image/png'); });
   }
 
@@ -1042,6 +1110,50 @@
       if (index === maxLines - 1 && lines.length > maxLines) item = item.replace(/[.,;:]?$/, '…');
       context.fillText(item, x, y + index * lineHeight);
     });
+    return Math.min(lines.length, maxLines);
+  }
+
+  function pushbackCanvasTokens(text, highlightRejected) {
+    var holder = document.createElement('div');
+    if (highlightRejected) holder.innerHTML = spotlightPushback(text).replace(/<br\s*\/?>/gi, ' ');
+    else holder.textContent = String(text || '').replace(/\s+/g, ' ');
+    var tokens = [];
+    function walk(node, rejected) {
+      if (node.nodeType === 3) {
+        String(node.nodeValue || '').trim().split(/\s+/).filter(Boolean).forEach(function (word) { tokens.push({ text: word, rejected: rejected }); });
+        return;
+      }
+      Array.prototype.forEach.call(node.childNodes, function (child) { walk(child, rejected || node.nodeName === 'DEL'); });
+    }
+    walk(holder, false);
+    return tokens;
+  }
+
+  function drawCanvasTokens(context, tokens, x, y, width, lineHeight, maxLines) {
+    var cursorX = x;
+    var line = 0;
+    var index = 0;
+    var truncated = false;
+    for (; index < tokens.length; index++) {
+      var token = tokens[index];
+      var word = token.text + ' ';
+      var wordWidth = context.measureText(word).width;
+      if (cursorX > x && cursorX + wordWidth > x + width) {
+        if (line === maxLines - 1) { truncated = true; break; }
+        line += 1; cursorX = x;
+      }
+      context.fillStyle = token.rejected ? '#8a402f' : '#3d352d';
+      context.fillText(word, cursorX, y + line * lineHeight);
+      if (token.rejected) {
+        context.strokeStyle = '#8a402f'; context.lineWidth = 1;
+        context.beginPath(); context.moveTo(cursorX, y + line * lineHeight - 6); context.lineTo(cursorX + wordWidth - context.measureText(' ').width, y + line * lineHeight - 6); context.stroke();
+      }
+      cursorX += wordWidth;
+    }
+    if (truncated || index < tokens.length) {
+      context.fillStyle = '#3d352d';
+      context.fillText('...', Math.min(cursorX, x + width - context.measureText('...').width), y + line * lineHeight);
+    }
   }
 
   function handleExport(kind, trace, state, viewer, baseUrl) {
@@ -1051,7 +1163,7 @@
     if (kind === 'markdown') copyText(markdownExport(trace)).then(function () { status(viewer, 'Markdown copied.'); });
     if (kind === 'html') { download(name + '.html', 'text/html;charset=utf-8', standaloneHtml(trace)); status(viewer, 'HTML downloaded.'); }
     if (kind === 'link') copyText(baseUrl || location.href).then(function () { status(viewer, 'Link copied.'); });
-    if (kind === 'png') shareCard(trace, state).then(function (blob) {
+    if (kind === 'png') shareCard(trace).then(function (blob) {
       var link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = name + '-share-card.png'; link.click();
       setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000); status(viewer, 'Share card downloaded.');
     });
@@ -1095,6 +1207,8 @@
     markdownExport: markdownExport,
     standaloneHtml: standaloneHtml,
     summary: summary,
+    unitSnippet: unitSnippet,
+    shareCard: shareCard,
     mount: mount,
     copyText: copyText,
     loadFromLocation: loadFromLocation

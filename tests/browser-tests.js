@@ -163,6 +163,148 @@ END TRACE`;
     instance.destroy(); fixture.innerHTML = ''; window.matchMedia = nativeMatchMedia;
   });
 
+  await test('paragraph bodies open, realign, and replace the margin thread', function () {
+    var multi = traceText({ output: 'Alpha opening.\n\nBeta detail.\n\nGamma close.', unit1: 'Alpha opening.\n\nBeta detail.', unit2: 'Gamma close.' });
+    var instance = Trace.mount(fixture, Trace.parseTrace(multi));
+    var pieces = fixture.querySelectorAll('.trace-piece');
+    assert(pieces.length === 3, 'Expected three visible text blocks.');
+    Array.from(fixture.querySelectorAll('.trace-inline-thread:not(.open)')).forEach(function (thread) {
+      assert(getComputedStyle(thread).display === 'none', 'A closed thread adds hidden vertical space.');
+    });
+    pieces[1].querySelector('.trace-piece-body').click();
+    if (innerWidth < 1024) assert(pieces[1].nextElementSibling && pieces[1].nextElementSibling.classList.contains('trace-inline-thread'), 'Mobile thread was not placed below the tapped block.');
+    var margin = fixture.querySelector('.trace-margin');
+    var expectedTop = pieces[1].offsetTop - fixture.querySelector('.trace-document').offsetTop;
+    if (innerWidth >= 1024) assert(Math.abs(parseInt(margin.style.paddingTop, 10) - expectedTop) <= 1, 'Margin thread did not align to the clicked block.');
+    pieces[2].querySelector('.trace-piece-body').click();
+    var openText = margin.textContent + ' ' + Array.from(fixture.querySelectorAll('.trace-inline-thread.open')).map(function (node) { return node.textContent; }).join(' ');
+    assert(openText.indexOf('Change the second sentence.') >= 0, 'The newly clicked paragraph did not replace the thread.');
+    assert(openText.indexOf('Write the first sentence.') < 0, 'The prior paragraph thread remained visible.');
+
+    var selection = getSelection(); selection.removeAllRanges();
+    var range = document.createRange(); range.selectNodeContents(pieces[0].querySelector('.trace-piece-body')); selection.addRange(range);
+    pieces[0].querySelector('.trace-piece-body').click();
+    openText = margin.textContent + ' ' + Array.from(fixture.querySelectorAll('.trace-inline-thread.open')).map(function (node) { return node.textContent; }).join(' ');
+    assert(openText.indexOf('Change the second sentence.') >= 0, 'Selecting text opened a different thread.');
+    selection.removeAllRanges();
+    instance.destroy(); fixture.innerHTML = '';
+  });
+
+  await test('reader labels use passage snippets and thread cards stay quiet', function () {
+    var instance = Trace.mount(fixture, Trace.parseTrace(traceText()));
+    var label = fixture.querySelector('.trace-disclosure').getAttribute('aria-label');
+    assert(label.indexOf('"First sentence."') >= 0, 'Disclosure label does not quote the passage opening.');
+    fixture.querySelector('[data-view="timeline"]').click();
+    var shaped = fixture.querySelector('.trace-shaped-links').textContent;
+    assert(shaped.indexOf('"First sentence."') >= 0 && !/paragraph 1/i.test(shaped), 'Timeline uses paragraph numbering instead of a snippet.');
+    fixture.querySelector('[data-view="annotated"]').click();
+    var control = fixture.querySelector('[data-unit-control]');
+    if (control.getAttribute('aria-expanded') !== 'true') control.click();
+    var thread = fixture.querySelector('.trace-margin .trace-thread') || fixture.querySelector('.trace-inline-thread.open .trace-thread');
+    assert(thread.textContent.indexOf('AI-assisted') < 0, 'Thread repeats the AI-assisted label.');
+    assert(thread.querySelectorAll('[data-go-message]').length === 1, 'Thread has more than one Timeline action.');
+    assert(thread.querySelectorAll('[data-copy-unit]').length === 1, 'Thread has more than one copy-link action.');
+    instance.destroy(); fixture.innerHTML = '';
+  });
+
+  await test('Timeline pairs conversation with the finished piece or mobile snippets', function () {
+    var instance = Trace.mount(fixture, Trace.parseTrace(traceText()));
+    fixture.querySelector('[data-view="timeline"]').click();
+    fixture.querySelector('[data-step="1"]').click();
+    var shapedPiece = fixture.querySelector('.trace-piece.trace-shaped');
+    assert(shapedPiece && shapedPiece.textContent.indexOf('Second sentence.') >= 0, 'Timeline did not highlight the shaped passage.');
+    if (innerWidth >= 1024) {
+      assert(getComputedStyle(fixture.querySelector('.trace-content-layout')).display === 'grid', 'Desktop Timeline is not two columns.');
+      assert(getComputedStyle(fixture.querySelector('.trace-reader-grid')).display !== 'none', 'Desktop Timeline hides the finished piece.');
+      for (var step = 0; step < 4; step++) fixture.querySelector('[data-step="1"]').click();
+      var timeline = fixture.querySelector('.trace-timeline');
+      var controls = fixture.querySelector('.trace-timeline-controls');
+      assert(controls.getBoundingClientRect().top >= timeline.getBoundingClientRect().top - 1, 'Timeline controls scrolled out of reach.');
+    } else {
+      assert(getComputedStyle(fixture.querySelector('.trace-reader-grid')).display === 'none', 'Mobile Timeline shows the full duplicate piece.');
+      var snippets = fixture.querySelector('.trace-message.active .trace-message-snippets');
+      assert(snippets && getComputedStyle(snippets).display !== 'none' && snippets.textContent.indexOf('"Second sentence."') >= 0, 'Mobile Timeline does not show the shaped passage snippet.');
+    }
+    instance.destroy(); fixture.innerHTML = '';
+  });
+
+  await test('export footer leads with Copy link and hides secondary actions', function () {
+    var instance = Trace.mount(fixture, Trace.parseTrace(traceText()));
+    var footer = fixture.querySelector('.trace-export');
+    assert(footer.querySelector(':scope > .trace-export-actions > [data-export="link"]'), 'Copy link is not the primary footer action.');
+    var details = footer.querySelector('details');
+    assert(details && !details.open, 'More options starts expanded.');
+    assert(details.querySelectorAll('[data-export]').length === 5, 'Secondary export options are missing.');
+    instance.destroy(); fixture.innerHTML = '';
+  });
+
+  await test('share card is a filled 1200 by 630 image', async function () {
+    var blob = await Trace.shareCard(Trace.parseTrace(traceText({ message2: 'Remove "very exciting" and keep it direct.' })));
+    assert(blob && blob.size > 10000, 'Share card image is unexpectedly empty.');
+    var bitmap = await createImageBitmap(blob);
+    assert(bitmap.width === 1200 && bitmap.height === 630, 'Share card dimensions changed.');
+    bitmap.close();
+
+    var strokes = 0;
+    var labels = [];
+    var nativeStroke = CanvasRenderingContext2D.prototype.stroke;
+    var nativeFillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.stroke = function () { strokes += 1; return nativeStroke.apply(this, arguments); };
+    CanvasRenderingContext2D.prototype.fillText = function (value) { labels.push(String(value)); return nativeFillText.apply(this, arguments); };
+    try {
+      var askOnly = Trace.parseTrace(traceText({ message1: 'Use "well received", exactly as written.' }));
+      askOnly.sessionMessages = [askOnly.sessionMessages[0]];
+      askOnly.units = [askOnly.units[0]];
+      askOnly.units[0].rounds = [1]; askOnly.units[0].roundUids = [askOnly.sessionMessages[0].uid];
+      await Trace.shareCard(askOnly);
+      assert(strokes === 0, 'Share card struck through wording in an Ask.');
+      assert(labels.some(function (value) { return value.indexOf('Tool ·') === 0; }), 'Share card omitted the recorded tool.');
+    } finally {
+      CanvasRenderingContext2D.prototype.stroke = nativeStroke;
+      CanvasRenderingContext2D.prototype.fillText = nativeFillText;
+    }
+  });
+
+  await test('broken reader links show a centered plain-language recovery message', async function () {
+    var broken = document.createElement('iframe');
+    broken.style.width = '500px'; broken.src = '../read/#trace=1broken';
+    var loaded = new Promise(function (resolve) { broken.onload = resolve; });
+    document.body.appendChild(broken);
+    await loaded;
+    await waitFor(function () { return !broken.contentDocument.getElementById('trace-error').hidden; });
+    var box = broken.contentDocument.getElementById('trace-error');
+    assert(box.textContent.indexOf('This link looks incomplete. It may have been cut off when it was shared.') >= 0, 'Broken-link wording is not reader friendly.');
+    assert(box.textContent.indexOf('Failed to fetch') < 0 && box.textContent.indexOf('corrupt') < 0, 'Broken-link error exposes raw failure text.');
+    assert(box.querySelector('a[href="../create/"]') && box.querySelector('a[href="../examples/"]'), 'Broken-link recovery links are missing.');
+    var rect = box.getBoundingClientRect();
+    assert(Math.abs(rect.left - (broken.contentWindow.innerWidth - rect.width) / 2) <= 1, 'Broken-link box is not centered.');
+    broken.remove();
+  });
+
+  await test('creator review keeps message headings on one line and grows the final output', async function () {
+    frame.style.width = Math.min(innerWidth, 700) + 'px';
+    frame.style.height = '900px';
+    var win = await loadCreator();
+    var doc = win.document;
+    var longOutput = 'First sentence.\n\n' + Array.from({ length: 18 }, function (_, index) { return 'Review paragraph ' + (index + 1) + ' with enough text to occupy a full line in the editor.'; }).join('\n\n');
+    doc.getElementById('trace-input').value = traceText({ output: longOutput, human: 'First sentence.' });
+    doc.getElementById('review-button').click();
+    var messageLabel = doc.querySelector('.review-message-head > span');
+    assert(getComputedStyle(messageLabel).whiteSpace === 'nowrap' && messageLabel.getBoundingClientRect().height < 30, 'Message label wraps in the review header.');
+    var role = doc.querySelector('.review-message-head select');
+    assert(role.getBoundingClientRect().width < role.closest('.review-message-head').getBoundingClientRect().width / 2, 'Role selector crowds the message label.');
+    var output = doc.getElementById('edit-final-output');
+    assert(output.clientHeight >= output.scrollHeight - 3 && output.clientHeight > 260, 'Final output did not auto-grow to its content.');
+    var matchNote = doc.querySelector('.review-match-note');
+    assert(matchNote && !matchNote.hidden && matchNote.textContent.indexOf('also appears as a paragraph') >= 0, 'Matching human addition is not explained.');
+    output.value = output.value.replace('First sentence.\n\n', ''); output.dispatchEvent(new Event('input', { bubbles: true }));
+    assert(matchNote.hidden, 'Human-addition note remained after the published paragraph was removed.');
+    frame.style.width = '390px'; win.dispatchEvent(new Event('resize'));
+    await new Promise(function (resolve) { setTimeout(resolve, 30); });
+    assert(output.clientHeight >= output.scrollHeight - 3, 'Final output clipped after the viewport narrowed.');
+    frame.style.width = Math.min(innerWidth, 700) + 'px'; win.dispatchEvent(new Event('resize'));
+  });
+
   await test('creator redacts every reviewed field and blocks reintroduced text', async function () {
     var win = await loadCreator();
     var doc = win.document;
