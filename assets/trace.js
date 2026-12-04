@@ -695,12 +695,16 @@
     var compactQuery = window.matchMedia('(max-width: 1023px)');
 
     function unitByUid(uid) { return trace.units.filter(function (unit) { return unit.uid === uid; })[0]; }
+    function disableDisclosures(value) {
+      viewer.querySelectorAll('.trace-disclosure').forEach(function (control) { control.disabled = value; });
+    }
     function setView(view) {
       state.view = view;
       viewer.dataset.view = view;
       if (view !== 'annotated') {
         closeUnit();
         state.all = false;
+        disableDisclosures(false);
         viewer.querySelector('.trace-show-all').setAttribute('aria-pressed', 'false');
         viewer.querySelector('.trace-show-all').textContent = 'Show all';
       }
@@ -731,7 +735,8 @@
       if (!piece) piece = control ? control.closest('.trace-piece') : null;
       if (!unit || !piece || !control) return;
       if (!state.all) closeUnit();
-      viewer.querySelectorAll('[data-unit-control="' + cssEscape(uid) + '"]').forEach(function (relatedControl) { relatedControl.setAttribute('aria-expanded', 'true'); });
+      if (state.all) viewer.querySelectorAll('[data-unit-control="' + cssEscape(uid) + '"]').forEach(function (relatedControl) { relatedControl.setAttribute('aria-expanded', 'true'); });
+      else control.setAttribute('aria-expanded', 'true');
       viewer.querySelectorAll('[data-unit-refs~="' + cssEscape(uid) + '"]').forEach(function (relatedPiece) { relatedPiece.classList.add('unit-open'); });
       state.open = uid;
       state.anchor = piece.id;
@@ -758,6 +763,7 @@
 
     function showAll() {
       state.all = !state.all;
+      disableDisclosures(state.all);
       viewer.querySelector('.trace-show-all').setAttribute('aria-pressed', String(state.all));
       viewer.querySelector('.trace-show-all').textContent = state.all ? 'Collapse all' : 'Show all';
       closeUnit();
@@ -793,7 +799,13 @@
             var top = timeline.scrollTop + item.getBoundingClientRect().top - timeline.getBoundingClientRect().top - (controls ? controls.offsetHeight : 0) - 12;
             timeline.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? 'auto' : 'smooth' });
           }
-          if (shapedPieces[0]) shapedPieces[0].scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'center' });
+          var passagePane = viewer.querySelector('.trace-reader-grid');
+          if (shapedPieces[0] && passagePane) {
+            var passageRect = shapedPieces[0].getBoundingClientRect();
+            var paneRect = passagePane.getBoundingClientRect();
+            var passageTop = passagePane.scrollTop + passageRect.top - paneRect.top - Math.max(0, (passagePane.clientHeight - passageRect.height) / 2);
+            passagePane.scrollTo({ top: Math.max(0, passageTop), behavior: reducedMotion() ? 'auto' : 'smooth' });
+          }
         }
       }
     }
@@ -1074,7 +1086,7 @@
     context.fillStyle = '#241f19'; context.font = '40px Georgia';
     var titleLines = wrapCanvas(context, trace.title || 'Untitled Trace', 72, 116, 1056, 48, 2);
     var titleBottom = 116 + Math.max(0, titleLines - 1) * 48;
-    context.fillStyle = '#665c50'; context.font = '20px Arial'; context.fillText(portableSummary(trace), 72, titleBottom + 42);
+    context.fillStyle = '#665c50'; context.font = '20px Arial'; wrapCanvas(context, portableSummary(trace), 72, titleBottom + 42, 1056, 24, 1);
     var units = trace.units.filter(function (unit) { return unit.type !== 'human'; });
     var unit = units.sort(function (a, b) { return messagesForUnit(trace, b).length - messagesForUnit(trace, a).length; })[0] || trace.units[0];
     var panelTop = titleBottom + 72;
@@ -1102,12 +1114,13 @@
   function wrapCanvas(context, text, x, y, width, lineHeight, maxLines) {
     var words = String(text || '').replace(/\s+/g, ' ').split(' '), line = '', lines = [];
     words.forEach(function (word) {
+      word = fitCanvasToken(context, word, width);
       var test = line ? line + ' ' + word : word;
       if (context.measureText(test).width > width && line) { lines.push(line); line = word; } else line = test;
     });
     if (line) lines.push(line);
     lines.slice(0, maxLines).forEach(function (item, index) {
-      if (index === maxLines - 1 && lines.length > maxLines) item = item.replace(/[.,;:]?$/, '…');
+      if (index === maxLines - 1 && lines.length > maxLines) item = truncateCanvasText(context, /\.\.\.$/.test(item) ? item : item + '...', width);
       context.fillText(item, x, y + index * lineHeight);
     });
     return Math.min(lines.length, maxLines);
@@ -1136,8 +1149,18 @@
     var truncated = false;
     for (; index < tokens.length; index++) {
       var token = tokens[index];
-      var word = token.text + ' ';
+      var tokenText = token.text;
+      var word = tokenText + ' ';
       var wordWidth = context.measureText(word).width;
+      if (wordWidth > width) {
+        if (cursorX > x) {
+          if (line === maxLines - 1) { truncated = true; break; }
+          line += 1; cursorX = x;
+        }
+        tokenText = fitCanvasToken(context, tokenText, width);
+        word = tokenText + ' ';
+        wordWidth = context.measureText(word).width;
+      }
       if (cursorX > x && cursorX + wordWidth > x + width) {
         if (line === maxLines - 1) { truncated = true; break; }
         line += 1; cursorX = x;
@@ -1154,6 +1177,25 @@
       context.fillStyle = '#3d352d';
       context.fillText('...', Math.min(cursorX, x + width - context.measureText('...').width), y + line * lineHeight);
     }
+  }
+
+  function fitCanvasToken(context, text, width) {
+    return truncateCanvasText(context, text, width, true);
+  }
+
+  function truncateCanvasText(context, text, width, includeSpace) {
+    var suffix = '...';
+    var spacing = includeSpace ? ' ' : '';
+    if (context.measureText(text + spacing).width <= width) return text;
+    var source = text.slice(-suffix.length) === suffix ? text.slice(0, -suffix.length) : text;
+    var low = 0;
+    var high = source.length;
+    while (low < high) {
+      var middle = Math.ceil((low + high) / 2);
+      if (context.measureText(source.slice(0, middle) + suffix + spacing).width <= width) low = middle;
+      else high = middle - 1;
+    }
+    return source.slice(0, low) + suffix;
   }
 
   function handleExport(kind, trace, state, viewer, baseUrl) {

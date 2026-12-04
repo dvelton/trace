@@ -173,6 +173,14 @@ END TRACE`;
     });
     pieces[1].querySelector('.trace-piece-body').click();
     if (innerWidth < 1024) assert(pieces[1].nextElementSibling && pieces[1].nextElementSibling.classList.contains('trace-inline-thread'), 'Mobile thread was not placed below the tapped block.');
+    var sharedUid = pieces[1].dataset.primaryUnit;
+    var sharedControls = fixture.querySelectorAll('[data-unit-control="' + sharedUid + '"]');
+    assert(Array.from(sharedControls).filter(function (control) { return control.getAttribute('aria-expanded') === 'true'; }).length === 1, 'More than one shared-unit disclosure is marked expanded.');
+    var activeControl = pieces[1].querySelector('[data-unit-control="' + sharedUid + '"]');
+    activeControl.click();
+    assert(Array.from(sharedControls).every(function (control) { return control.getAttribute('aria-expanded') === 'false'; }), 'The active shared-unit disclosure did not close the thread.');
+    assert(!fixture.querySelector('.trace-inline-thread.open') && !fixture.querySelector('.trace-margin').textContent.trim(), 'The shared thread remained open after its expanded control closed.');
+    pieces[1].querySelector('.trace-piece-body').click();
     var margin = fixture.querySelector('.trace-margin');
     var expectedTop = pieces[1].offsetTop - fixture.querySelector('.trace-document').offsetTop;
     if (innerWidth >= 1024) assert(Math.abs(parseInt(margin.style.paddingTop, 10) - expectedTop) <= 1, 'Margin thread did not align to the clicked block.');
@@ -207,9 +215,22 @@ END TRACE`;
     instance.destroy(); fixture.innerHTML = '';
   });
 
-  await test('Timeline pairs conversation with the finished piece or mobile snippets', function () {
-    var instance = Trace.mount(fixture, Trace.parseTrace(traceText()));
+  await test('Show all owns and disables expanded disclosure controls', function () {
+    var multi = traceText({ output: 'Alpha opening.\n\nBeta detail.\n\nGamma close.', unit1: 'Alpha opening.\n\nBeta detail.', unit2: 'Gamma close.' });
+    var instance = Trace.mount(fixture, Trace.parseTrace(multi));
+    fixture.querySelector('.trace-show-all').click();
+    var controls = Array.from(fixture.querySelectorAll('.trace-disclosure'));
+    assert(controls.every(function (control) { return control.disabled && control.getAttribute('aria-expanded') === 'true'; }), 'Show all left expanded disclosure controls interactive.');
+    fixture.querySelector('.trace-show-all').click();
+    assert(controls.every(function (control) { return !control.disabled && control.getAttribute('aria-expanded') === 'false'; }), 'Collapse all did not restore disclosure controls.');
+    instance.destroy(); fixture.innerHTML = '';
+  });
+
+  await test('Timeline pairs conversation with the finished piece or mobile snippets', async function () {
+    var timelineOutput = 'First sentence.\n\n' + Array.from({ length: 14 }, function (_, index) { return 'Filler passage ' + (index + 1) + ' keeps the finished piece long enough to scroll.'; }).join('\n\n') + '\n\nSecond sentence.';
+    var instance = Trace.mount(fixture, Trace.parseTrace(traceText({ output: timelineOutput, unit1: 'First sentence.', unit2: 'Second sentence.' })));
     fixture.querySelector('[data-view="timeline"]').click();
+    var pageScroll = window.scrollY;
     fixture.querySelector('[data-step="1"]').click();
     var shapedPiece = fixture.querySelector('.trace-piece.trace-shaped');
     assert(shapedPiece && shapedPiece.textContent.indexOf('Second sentence.') >= 0, 'Timeline did not highlight the shaped passage.');
@@ -217,9 +238,12 @@ END TRACE`;
       assert(getComputedStyle(fixture.querySelector('.trace-content-layout')).display === 'grid', 'Desktop Timeline is not two columns.');
       assert(getComputedStyle(fixture.querySelector('.trace-reader-grid')).display !== 'none', 'Desktop Timeline hides the finished piece.');
       for (var step = 0; step < 4; step++) fixture.querySelector('[data-step="1"]').click();
+      await new Promise(function (resolve) { setTimeout(resolve, 250); });
       var timeline = fixture.querySelector('.trace-timeline');
       var controls = fixture.querySelector('.trace-timeline-controls');
       assert(controls.getBoundingClientRect().top >= timeline.getBoundingClientRect().top - 1, 'Timeline controls scrolled out of reach.');
+      assert(window.scrollY === pageScroll, 'Timeline stepping scrolled the whole page.');
+      assert(fixture.querySelector('.trace-reader-grid').scrollTop > 0, 'Timeline did not scroll the passage pane independently.');
     } else {
       assert(getComputedStyle(fixture.querySelector('.trace-reader-grid')).display === 'none', 'Mobile Timeline shows the full duplicate piece.');
       var snippets = fixture.querySelector('.trace-message.active .trace-message-snippets');
@@ -259,6 +283,18 @@ END TRACE`;
       await Trace.shareCard(askOnly);
       assert(strokes === 0, 'Share card struck through wording in an Ask.');
       assert(labels.some(function (value) { return value.indexOf('Tool ·') === 0; }), 'Share card omitted the recorded tool.');
+
+      strokes = 0; labels = [];
+      var longUrl = 'https://example.com/' + 'a'.repeat(500);
+      askOnly.sessionMessages[0].message += ' ' + longUrl;
+      askOnly.title = longUrl;
+      askOnly.tool = longUrl;
+      askOnly.finalOutput = longUrl;
+      askOnly.units[0].text = longUrl;
+      await Trace.shareCard(askOnly);
+      assert(strokes === 0, 'Share card struck through wording in an Ask.');
+      assert(labels.filter(function (value) { return /^https:\/\/example\.com\/a+\.\.\.\s*$/.test(value); }).length >= 4, 'Share card did not truncate oversized title, summary, passage, and prompt tokens.');
+      assert(labels.every(function (value) { return value.indexOf(longUrl) < 0; }), 'Share card drew the oversized token past the panel.');
     } finally {
       CanvasRenderingContext2D.prototype.stroke = nativeStroke;
       CanvasRenderingContext2D.prototype.fillText = nativeFillText;
